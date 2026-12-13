@@ -37,6 +37,9 @@ services:
     container_name: smart-rmqnamesrv
     ports:
       - "127.0.0.1:${SMART_INBOX_NAMESRV_PORT:-29876}:9876"
+    environment:
+      # Keep the image heap ceiling but start small on a personal desktop.
+      - JAVA_OPT_EXT=-Xms128m -Xmn32m
     command: sh mqnamesrv
     restart: unless-stopped
 
@@ -49,6 +52,8 @@ services:
       - "127.0.0.1:${SMART_INBOX_BROKER_PORT:-30911}:${SMART_INBOX_BROKER_PORT:-30911}"
       - "127.0.0.1:${SMART_INBOX_BROKER_VIP_PORT:-30909}:${SMART_INBOX_BROKER_VIP_PORT:-30909}"
     environment:
+      # Let the broker grow on demand and keep the image heap and direct memory ceilings.
+      - JAVA_OPT_EXT=-Xms256m -Xmn64m -XX:G1HeapRegionSize=2m -XX:-AlwaysPreTouch
       - NAMESRV_ADDR=rmqnamesrv:9876
     command: sh mqbroker -n rmqnamesrv:9876 -c /etc/rocketmq/broker.conf
     volumes:

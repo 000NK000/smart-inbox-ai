@@ -80,6 +80,7 @@ flowchart LR
     Sources["Gmail / QQ IMAP<br/>Outlook Graph or desktop bridge"] --> Collector["Collector :8082"]
     Collector -->|"EMAIL_RAW_TOPIC"| MQ["RocketMQ"]
     MQ --> Processor["Processor :8083"]
+    Collector -.->|Sync index over HTTP| Processor
     Processor <--> Redis["Redis<br/>processing locks and AI cache"]
     Processor <--> DB[("H2 file database<br/>JPA entities and user state")]
     Processor --> AI["Bounded AI scheduler"]
@@ -93,6 +94,41 @@ flowchart LR
     Gateway --> Collector
 ```
 
+### Why split a single-user application?
+
+After a few days offline, the collector can find a batch of messages in one sync. Fetching mail takes network I/O. Summarizing each message can take much longer, especially when the local model is loading. The collector publishes each message to RocketMQ and can move on once the broker accepts it. It does not wait for the summary. A slow processor can still delay what appears in the inbox.
+
+| Process | Responsibility | Cost or limitation |
+| --- | --- | --- |
+| Gateway | Routes the desktop and web API requests to the two services. | Another JVM and network hop. A single backend could handle routing directly. |
+| Collector | Talks to mail providers and reconciles message IDs with the processor's [sync index](smart-collector/src/main/java/com/smartinbox/collector/service/impl/MailSyncIndex.java). | The index lookup still uses HTTP. The services are only partly decoupled. |
+| Processor | Consumes mail, schedules local inference and owns the H2 records. | A backlog delays new summaries. Tasks and other business APIs also share this process. |
+
+A local thread pool could also run work asynchronously. RocketMQ adds a persistent buffer across process restarts and supports redelivery. The [consumer](smart-processor/src/main/java/com/smartinbox/processor/listener/EmailConsumer.java) checks message identity before inference and relies on a database uniqueness constraint when saving. A retry can still repeat inference if the process stops before saving.
+
+All three services run on one computer, so a host outage affects all of them. If minimizing installation and maintenance were the only goals, a modular monolith with a database-backed job queue would be a simpler option.
+
+### RocketMQ memory on a desktop
+
+One Windows desktop run with the RocketMQ 5.1.0 image showed **4.20 GiB of broker container memory before tuning and about 338 MiB after 23 minutes of normal mail sync**. These are two observations from `docker stats` on the same machine. They cover the broker alone. Traffic, uptime and garbage collection can change the result.
+
+The image sized the broker's initial heap to its maximum (about 3.8 GiB on that host) and touched its pages at startup. The [Compose settings](docker-compose.yml) now let the JVM grow the heap on demand.
+
+| Service | Initial heap | Young generation | Other changes |
+| --- | ---: | ---: | --- |
+| Broker | 256 MiB | 64 MiB | Disable heap pre-touch and use 2 MiB G1 regions. |
+| NameServer | 128 MiB | 32 MiB | Keep the image's collector settings. |
+
+The image still sets the maximum heap. After the restart, all three mail sources synced, the active consumer group caught up, and neither queue container reported an out-of-memory kill. A smaller young generation can increase collection frequency. Peak throughput, tail latency and long-running memory use remain unmeasured.
+
+To check your own instance after a normal desktop restart, sample these commands again after a sync cycle.
+
+```powershell
+docker stats --no-stream smart-rmqbroker smart-rmqnamesrv
+docker exec smart-rmqbroker jcmd BrokerStartup VM.flags
+docker exec smart-rmqbroker sh mqadmin consumerProgress -n rmqnamesrv:9876
+```
+
 ### Engineering highlights
 
 - **Retry-safe ingestion:** stable message identities, collector checkpoints, Redis locks with ownership-checked release, and a database uniqueness constraint work together to handle duplicate delivery. Failed consumer work is surfaced to RocketMQ for retry.
@@ -104,7 +140,7 @@ flowchart LR
 - **Narrow remote access:** the phone entry point checks Tailscale identity, pairing, origin, and an explicit method/path allowlist. It is separate from the desktop management surface.
 - **Recoverable UI and runtime:** lazy panels have loading, timeout, and retry states. Standby shuts down project services and unloads the configured model, while retaining a lightweight interface for resuming.
 
-These are implemented design choices, not benchmark claims. See [architecture and failure-handling notes](docs/architecture.md) for code entry points, tradeoffs, and test coverage.
+See [architecture and failure-handling notes](docs/architecture.md) for code entry points, tradeoffs, and test coverage.
 
 ### Repository layout
 
