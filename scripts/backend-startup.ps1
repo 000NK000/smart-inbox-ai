@@ -16,8 +16,16 @@ function Invoke-StartupStage([string]$ProjectRoot, [string]$Stage, [scriptblock]
     finally { Write-StartupTiming $ProjectRoot $Stage $timer.Elapsed.TotalSeconds $succeeded }
 }
 
+# Use the OS listener table for the common case of vacant ports. A bound
+# port still needs an owner check before an existing service can be reused.
+function Get-LocalListeningPorts {
+    $endpoints = [Net.NetworkInformation.IPGlobalProperties]::GetIPGlobalProperties().GetActiveTcpListeners()
+    foreach ($endpoint in $endpoints) { $endpoint.Port }
+}
+
 function Get-BackendStartupPlan([string]$ProjectRoot) {
     $ownedJava = @(Get-CimInstance Win32_Process -Filter "Name='java.exe'")
+    $ports = @(Get-LocalListeningPorts)
     $plan = @()
     foreach ($definition in @(
         @{ Name = 'processor'; Port = 8083; Url = 'http://127.0.0.1:8083/actuator/health' },
@@ -28,7 +36,11 @@ function Get-BackendStartupPlan([string]$ProjectRoot) {
         if (-not (Test-Path -LiteralPath $jar)) { throw "Build missing: $jar" }
         $owned = @($ownedJava | Where-Object { $_.CommandLine -and $_.CommandLine.IndexOf($jar, [StringComparison]::OrdinalIgnoreCase) -ge 0 })
         if ($owned.Count -gt 1) { throw "Multiple owned $($definition.Name) processes are running. No additional JVMs were started." }
-        $listeners = @(Get-NetTCPConnection -State Listen -LocalPort $definition.Port -ErrorAction SilentlyContinue)
+        $listeners = @()
+        if ($definition.Port -in $ports) {
+            $listeners = @(Get-NetTCPConnection -State Listen -LocalPort $definition.Port -ErrorAction Stop)
+            if (-not $listeners.Count) { throw "Cannot verify the owner of port $($definition.Port)." }
+        }
         foreach ($listener in $listeners) {
             if (-not $owned.Count -or $listener.OwningProcess -ne $owned[0].ProcessId) {
                 throw "Port $($definition.Port) belongs to another application. No additional JVMs were started."
@@ -51,10 +63,21 @@ function Assert-BackendProcessesRunning([object[]]$Services) {
     }
 }
 
+function Test-BackendListening([int]$Port) {
+    return $Port -in @(Get-LocalListeningPorts)
+}
+
 function Wait-BackendHttp([string]$Url, [object[]]$Services, [int]$Seconds = 90) {
     $timer = [Diagnostics.Stopwatch]::StartNew()
+    $port = ([uri]$Url).Port
     do {
         Assert-BackendProcessesRunning $Services
+        # Windows can spend seconds retrying a refused loopback connection.
+        # Probe HTTP as soon as the port binds, then require a successful response.
+        if (-not (Test-BackendListening $port)) {
+            Start-Sleep -Milliseconds 200
+            continue
+        }
         $ready = $false
         try { $null = Invoke-WebRequest -UseBasicParsing $Url -TimeoutSec 3; $ready = $true }
         catch { # A listener is not sufficient; retry the actual HTTP endpoint.
@@ -77,6 +100,8 @@ function Start-ProjectBackends([string]$ProjectRoot, [string]$NameServerAddress,
             if ($service.Name -in @('collector', 'processor')) {
                 $javaArgs += @("--rocketmq.name-server=$NameServerAddress", "--rocketmq.nameServer=$NameServerAddress")
             }
+            # HTTP drains first. Reduce only Netty's subsequent idle wait.
+            if ($service.Name -eq 'gateway') { $javaArgs += '--spring.reactor.netty.shutdown-quiet-period=500ms' }
             if ($service.Name -eq 'processor') { $javaArgs += '--spring.autoconfigure.exclude=org.springframework.ai.autoconfigure.vectorstore.milvus.MilvusVectorStoreAutoConfiguration' }
             $service.Process = Start-Process java -ArgumentList $javaArgs -WorkingDirectory $ProjectRoot -WindowStyle Hidden -RedirectStandardOutput "$LogDir\$($service.Name).out.log" -RedirectStandardError "$LogDir\$($service.Name).err.log" -PassThru
         }

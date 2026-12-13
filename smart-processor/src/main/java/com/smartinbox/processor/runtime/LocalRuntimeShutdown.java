@@ -20,7 +20,7 @@ public class LocalRuntimeShutdown {
     private final Path signal = Path.of(".smart-inbox", "runtime", "stop-processor");
     public LocalRuntimeShutdown(ConfigurableApplicationContext context) { this.context = context; }
     @EventListener(ApplicationReadyEvent.class)
-    public void start() { monitor.scheduleWithFixedDelay(this::check, 1, 1, TimeUnit.SECONDS); }
+    public void start() { monitor.scheduleWithFixedDelay(this::check, 200, 200, TimeUnit.MILLISECONDS); }
     private void check() {
         try {
             if (!Files.isRegularFile(signal) || Files.size(signal) > 32) return;

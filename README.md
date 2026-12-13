@@ -129,6 +129,28 @@ docker exec smart-rmqbroker jcmd BrokerStartup VM.flags
 docker exec smart-rmqbroker sh mqadmin consumerProgress -n rmqnamesrv:9876
 ```
 
+### Desktop startup and safe shutdown
+
+On one Windows machine with Docker Desktop already running, I compared the last normal desktop session before the change with a verification run after it. The desktop figures are approximate. The earlier session used whole-second log timestamps and the verification used a stopwatch.
+
+| Measured interval | Before | After |
+| --- | ---: | ---: |
+| Desktop launch to successful WebView navigation | ~35 s | ~31 s |
+| Backend startup checks before launching JVMs | 3.52 s | 0.44 s |
+| Exit request to desktop process termination | ~25 s | ~19 s |
+| Combined stop time for the three Java services | 9.32 s | 2.58 s |
+
+The backend checks and Java stop times are part of their respective desktop intervals. JVM initialization varied between runs, and container shutdown still took about 12 seconds in the final run. Cold starts and busy inboxes can take longer.
+
+**Startup.** The [launcher](scripts/backend-startup.ps1) takes one snapshot of listening ports and looks up owners only for occupied ports. It still checks JAR paths, process ownership and liveness. The three JVMs already launched concurrently. The final readiness probe requests mail summaries through the gateway.
+
+**Shutdown.** The [runtime controller](scripts/runtime-action.ps1) waits on process handles in gateway, collector, processor order. It checks for remaining services before stopping their dependencies. Two failures during testing shaped the safeguards.
+
+- A stalled Docker status query blocked the outer shutdown loop. The [read-only query helper](scripts/docker-query.ps1) gives each supported query 10 seconds. A timeout ends only that query client and reports an unconfirmed shutdown for retry.
+- An interrupted summary reached the database write path during shutdown. The [mail consumer](smart-processor/src/main/java/com/smartinbox/processor/listener/EmailConsumer.java) now allows up to 180 seconds for active work to finish. Idle workers can exit immediately. If an interrupt is detected after analysis, the consumer skips the write and signals failure for redelivery. An ownership check protects lock release, and a database uniqueness constraint guards against duplicates.
+
+To compare runs, record the desktop boundaries separately and inspect `startup-timing.log` and `shutdown-timing.log` in `.smart-inbox/runtime/`. After restarting, check the mail API, consumer lag and the persisted record for a test message. A clean process exit alone cannot confirm delivery.
+
 ### Engineering highlights
 
 - **Retry-safe ingestion:** stable message identities, collector checkpoints, Redis locks with ownership-checked release, and a database uniqueness constraint work together to handle duplicate delivery. Failed consumer work is surfaced to RocketMQ for retry.
@@ -209,7 +231,7 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts/start-smart-inbo
 
 This starts the minimal containers, builds the Java modules, starts Collector/Processor/Gateway, and opens **http://127.0.0.1:5173/**. It uses a project-local Maven cache at `.codex-m2/`.
 
-Once the queue route is ready, startup validates all backend artifacts and port ownership, launches the three Java services before waiting, then checks process liveness and HTTP readiness. The Gateway check reaches the mail API rather than treating an open port as a working application. Cold Docker/model starts still take time; no fixed startup-time improvement is claimed.
+Once the queue route is ready, the launcher starts the backend services and checks the mail API through the gateway. See [desktop startup and safe shutdown](#desktop-startup-and-safe-shutdown) for the checks and measured timings.
 
 After a successful build, use `-SkipBuild` for subsequent starts:
 
@@ -281,6 +303,8 @@ node --test $runtimeTests
 Run the PowerShell startup, shutdown, and silent Outlook regression checks:
 
 ```powershell
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts/queue-ports.tests.ps1
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts/startup-queue.integration.tests.ps1
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts/backend-startup.tests.ps1
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts/runtime-shutdown.tests.ps1
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts/outlook-session.tests.ps1

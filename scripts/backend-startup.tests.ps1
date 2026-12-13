@@ -49,7 +49,13 @@ function Own-Service([string]$Name, [int]$Port, [int]$Identity, [switch]$Unbound
     if (-not $Unbound) { $global:SmartInboxStartupTest_Listeners[$Port] = @([pscustomobject]@{ OwningProcess = $Identity }) }
 }
 function Get-CimInstance { param($ClassName, $Filter) return $global:SmartInboxStartupTest_Owned }
-function Get-NetTCPConnection { param($State, $LocalPort, $ErrorAction) if ($global:SmartInboxStartupTest_Listeners.ContainsKey([int]$LocalPort)) { return $global:SmartInboxStartupTest_Listeners[[int]$LocalPort] } }
+function Get-LocalListeningPorts { $global:SmartInboxStartupTest_Listeners.Keys }
+function Test-BackendListening { return $true }
+function Get-NetTCPConnection {
+    param($State, $LocalPort, $ErrorAction)
+    if (-not $global:SmartInboxStartupTest_Listeners.ContainsKey([int]$LocalPort)) { throw 'Vacant ports should skip owner discovery' }
+    return $global:SmartInboxStartupTest_Listeners[[int]$LocalPort]
+}
 function Get-Process { param($Id, $ErrorAction) if (-not $global:SmartInboxStartupTest_Live.ContainsKey([int]$Id)) { throw 'Unknown fake process' }; return $global:SmartInboxStartupTest_Live[[int]$Id] }
 function Stop-Process { throw 'Tests must never stop any process' }
 function Start-Sleep { param($Milliseconds, $Seconds) $null = $global:SmartInboxStartupTest_Events.Add('retry') }
@@ -111,6 +117,11 @@ try {
         Assert-StartupThrows { Invoke-FakeBackends } 'Port 8080 belongs to another application'
         Assert-Startup ($global:SmartInboxStartupTest_Launches.Count -eq 0) 'All port ownership checks finish before any Java launch'
     }
+    Test-StartupCase 'listener-owner-unknown' {
+        $global:SmartInboxStartupTest_Listeners[8082] = @()
+        Assert-StartupThrows { Invoke-FakeBackends } 'Cannot verify the owner of port 8082'
+        Assert-Startup ($global:SmartInboxStartupTest_Launches.Count -eq 0) 'Unknown owner blocks launches'
+    }
     Test-StartupCase 'missing-final-build-starts-nothing' {
         Remove-Item -LiteralPath (Join-Path $global:SmartInboxStartupTest_ScenarioRoot 'smart-gateway\target\smart-gateway-1.0.0-SNAPSHOT.jar')
         Assert-StartupThrows { Invoke-FakeBackends } 'Build missing'
@@ -140,6 +151,11 @@ try {
         $global:SmartInboxStartupTest_ExitDuringProbe = 'gateway'
         Assert-StartupThrows { Invoke-FakeBackends } 'gateway exited during startup'
         Assert-Startup (@($global:SmartInboxStartupTest_Events | Where-Object { $_ -like 'http:*' }).Count -eq 1) 'Successful HTTP cannot hide the death of a different backend'
+    }
+    Test-StartupCase 'unbound-backend-does-not-block-on-http' {
+        function Test-BackendListening { return $false }
+        Assert-StartupThrows { Invoke-FakeBackends 0 } 'Service did not become ready'
+        Assert-Startup (@($global:SmartInboxStartupTest_Events | Where-Object { $_ -like 'http:*' }).Count -eq 0) 'Unbound port cannot start HTTP wait'
     }
     Test-StartupCase 'not-ready-retries-without-relaunching' {
         $global:SmartInboxStartupTest_FailUrl = '*8083*'; $global:SmartInboxStartupTest_FailOnce = $true
@@ -174,7 +190,7 @@ try {
             }
             function global:Test-StartupDockerBoundary { $null = $global:SmartInboxStartupTest_Events.Add('docker-ready') }
             [IO.File]::WriteAllText((Join-Path $fixtureScripts 'ensure-docker.ps1'), 'function Ensure-Docker { Test-StartupDockerBoundary }')
-            [IO.File]::WriteAllText((Join-Path $fixtureScripts 'start-queue.ps1'), 'function Start-ProjectQueue { param($ProjectRoot) Test-StartupQueueBoundary }')
+            [IO.File]::WriteAllText((Join-Path $fixtureScripts 'start-queue.ps1'), 'function Get-LocalListeningPorts { $global:SmartInboxStartupTest_Listeners.Keys }; function Test-BackendListening { return $true }; function Start-ProjectQueue { param($ProjectRoot) Test-StartupQueueBoundary }')
             $entry = Join-Path $fixtureScripts 'start-smart-inbox.ps1'
             if ($queueFailure) {
                 Assert-StartupThrows { & $entry -SkipBuild -NoBrowser -BackendOnly } 'Simulated queue route failure'

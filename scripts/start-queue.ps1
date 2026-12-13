@@ -1,14 +1,16 @@
 ﻿# The desktop launcher owns these containers; never change Windows port reservations.
 . "$PSScriptRoot\queue-ports.ps1"
 
+. "$PSScriptRoot\docker-query.ps1"
+
 function Get-ProjectQueueContainers([string]$ProjectRoot) {
-    $names = @(& docker container ls -a --format '{{.Names}}')
-    if ($LASTEXITCODE -ne 0) { throw 'Cannot inspect Docker containers.' }
+    $listed = Read-ProjectDocker @('container','ls','-a','--format','{{.Names}}') 'Cannot inspect Docker containers.'
+    $names = $listed -split '\r?\n'
     $containers = @{}
     foreach ($name in @('smart-rmqnamesrv', 'smart-rmqbroker', 'smart-redis')) {
         if ($name -notin $names) { continue }
-        $details = & docker inspect $name
-        if ($LASTEXITCODE -ne 0) { throw "Cannot inspect $name." }
+        $details = Read-ProjectDocker @('inspect',$name) "Cannot inspect $name."
+        if (-not $details) { throw "Cannot inspect $name." }
         $info = @($details | ConvertFrom-Json)[0]
         if ($info.Config.Labels.'com.docker.compose.project.working_dir' -ine $ProjectRoot) {
             throw "Container $name belongs to another checkout. No containers were changed."
@@ -19,9 +21,10 @@ function Get-ProjectQueueContainers([string]$ProjectRoot) {
 }
 
 function Stop-OutdatedQueueClients([string]$ProjectRoot, [string]$NameServerAddress, [switch]$ReconfigureBroker) {
+    $clients = @(Get-CimInstance Win32_Process -Filter "Name='java.exe'")
     foreach ($module in @('collector', 'processor')) {
         $jar = Join-Path $ProjectRoot "smart-$module\target\smart-$module-1.0.0-SNAPSHOT.jar"
-        $processes = @(Get-CimInstance Win32_Process -Filter "Name='java.exe'" | Where-Object { $_.CommandLine -like "*$jar*" })
+        $processes = @($clients | Where-Object { $_.CommandLine -like "*$jar*" })
         foreach ($process in $processes) {
             if (-not $ReconfigureBroker -and $process.CommandLine -match ('--rocketmq.name-server=' + [regex]::Escape($NameServerAddress) + '(?:\s|$)')) { continue }
             Write-Host "PROGRESS:Waiting for $module to save before updating its queue connection..."
@@ -144,7 +147,7 @@ function Start-ProjectQueue([string]$ProjectRoot) {
             [IO.File]::WriteAllText($portsFile, ($ports | ConvertTo-Json), [Text.UTF8Encoding]::new($false))
             return $ports
         }
-        Start-Sleep -Seconds 2
+        Start-Sleep -Milliseconds 500
     } while ((Get-Date) -lt $deadline)
     throw 'Queue started but its broker route is not ready. Check the rmqbroker logs; no data volumes were removed.'
 }

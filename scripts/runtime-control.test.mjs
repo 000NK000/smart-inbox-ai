@@ -60,6 +60,21 @@ test('interrupted transitions are explicit recovery states, not false success', 
   assert.equal(createRuntimeControl(directory).snapshot().mode, 'error')
 })
 
+test('Docker query timeout keeps APIs gated and a clean retry can finish', async () => {
+  let timeout = true
+  const control = createRuntimeControl(root(), async () => {
+    if (timeout) throw new Error('Docker query timed out. Cannot verify project container state.')
+  })
+  control.transition('standby'); await settle()
+  assert.equal(control.snapshot().mode, 'error')
+  assert.match(control.snapshot().message, /Docker Desktop/)
+  assert.equal(request(control, 'GET', '/api/mails/summaries').code, 503)
+  timeout = false
+  assert.equal(control.transition('standby'), true)
+  await settle()
+  assert.equal(control.snapshot().mode, 'standby')
+})
+
 test('Docker port binding failures explain the conflict and remain retryable', async () => {
   const control = createRuntimeControl(root(), async () => {
     throw new Error('ports are not available: listen tcp 0.0.0.0:10911: bind: forbidden by its access permissions')

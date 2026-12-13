@@ -9,7 +9,7 @@ New-Item -ItemType Directory -Force -Path $logDir | Out-Null
 . "$PSScriptRoot\backend-startup.ps1"
 
 function Listener([int]$Port) {
-    Get-NetTCPConnection -State Listen -LocalPort $Port -ErrorAction SilentlyContinue | Select-Object -First 1
+    return $Port -in @(Get-LocalListeningPorts)
 }
 function Wait-Http([string]$Url, [int]$Seconds = 90) {
     $deadline = (Get-Date).AddSeconds($Seconds)

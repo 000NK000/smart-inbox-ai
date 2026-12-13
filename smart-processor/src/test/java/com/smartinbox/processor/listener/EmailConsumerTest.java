@@ -12,6 +12,32 @@ import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
 
 class EmailConsumerTest {
+    @Test void consumerAllowsTimeForAnActiveSummaryToFinish() {
+        var listener = EmailConsumer.class.getAnnotation(org.apache.rocketmq.spring.annotation.RocketMQMessageListener.class);
+        assertTrue(listener.awaitTerminationMillisWhenShutdown() >
+                com.smartinbox.processor.service.AiRequestScheduler.Feature.MAIL_SUMMARY.deadlineSeconds * 1000);
+    }
+
+    @Test void interruptedSummaryRetriesWithoutWritingAndReleasesItsLock() {
+        var repo = mock(MailSummaryRepository.class);
+        var ai = mock(AiService.class);
+        var redis = mock(StringRedisTemplate.class);
+        ValueOperations<String,String> values = mock(ValueOperations.class);
+        when(redis.opsForValue()).thenReturn(values);
+        when(values.setIfAbsent(anyString(), anyString(), anyLong(), any(TimeUnit.class))).thenReturn(true);
+        when(ai.processEmail(anyString(), anyString(), anyString(), anyString(), anyLong(), anyString()))
+                .thenAnswer(invocation -> { Thread.currentThread().interrupt(); return new MailSummary(); });
+        try {
+            var consumer = new EmailConsumer(ai, repo, redis);
+            assertThrows(IllegalStateException.class,
+                    () -> consumer.onMessage(new EmailDTO("test", "sender", "body", 1L, "OUTLOOK", "id")));
+            assertTrue(Thread.currentThread().isInterrupted());
+        } finally { Thread.interrupted(); }
+        verify(repo, never()).save(any());
+        verify(redis).execute(any(org.springframework.data.redis.core.script.RedisScript.class),
+                eq(java.util.List.of("smartinbox:processing:v2:OUTLOOK:id")), anyString());
+    }
+
     @Test void enrichmentPreservesLocalReadAndStarState() {
         var repo = mock(MailSummaryRepository.class);
         var ai = mock(AiService.class);

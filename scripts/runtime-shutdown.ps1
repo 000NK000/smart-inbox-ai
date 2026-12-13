@@ -2,18 +2,20 @@
 # be stopped. RocketMQ's image starts sh -> sh -> java, so Docker's PID 1 TERM
 # never reaches the JVM. Use its supported shutdown command instead of waiting
 # for Docker to SIGKILL the broker (and its unflushed messages) after 60 seconds.
+. "$PSScriptRoot\docker-query.ps1"
+
 function Get-RuntimeContainerState([string]$Id) {
-    $json = & docker inspect --format '{{json .State}}' $Id
-    if ($LASTEXITCODE -ne 0) { throw 'Cannot verify project container state.' }
+    $json = Read-ProjectDocker @('inspect','--format','{{json .State}}',$Id) 'Cannot verify project container state.'
+    if (-not $json) { throw 'Cannot verify project container state.' }
     return ($json | ConvertFrom-Json)
 }
 
 function Get-OwnedRuntimeContainers([string]$ProjectRoot, [string[]]$Services) {
-    $ids = @(& docker ps -aq --filter 'label=com.docker.compose.project=smart-inbox-ai')
-    if ($LASTEXITCODE -ne 0) { throw 'Cannot contact Docker Desktop.' }
-    if (-not $ids.Count) { return }
-    $json = & docker inspect @ids
-    if ($LASTEXITCODE -ne 0) { throw 'Cannot inspect project containers.' }
+    $listed = Read-ProjectDocker @('ps','-aq','--filter','label=com.docker.compose.project=smart-inbox-ai') 'Cannot contact Docker Desktop.'
+    if (-not $listed) { return }
+    $ids = $listed -split '\r?\n'
+    $json = Read-ProjectDocker (@('inspect') + $ids) 'Cannot inspect project containers.'
+    if (-not $json) { throw 'Cannot inspect project containers.' }
     # Windows PowerShell 5.1 emits the JSON array as one pipeline object.
     $inspected = $json | ConvertFrom-Json
     foreach ($info in $inspected) {

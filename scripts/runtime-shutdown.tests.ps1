@@ -75,6 +75,11 @@ function Assert-DependenciesRunning {
 
 # Fake only the external command boundary. Unexpected commands fail closed, so a
 # future regression to kill/stop/remove/recreate a queue container is detected.
+function Read-ProjectDocker([string[]]$Arguments, [string]$Failure) {
+    $result = docker @Arguments
+    if ($LASTEXITCODE -ne 0) { throw $Failure }
+    return $result -join [Environment]::NewLine
+}
 function docker {
     $arguments = @($args | ForEach-Object { [string]$_ })
     $null = $script:Calls.Add([pscustomobject]@{ Arguments = $arguments })

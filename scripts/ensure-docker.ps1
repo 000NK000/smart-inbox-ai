@@ -4,7 +4,7 @@
     function Test-DockerReady {
         $info = New-Object System.Diagnostics.ProcessStartInfo
         $info.FileName = $dockerCommand.Source
-        $info.Arguments = 'info --format {{.ServerVersion}}'
+        $info.Arguments = 'version --format {{.Server.Version}}'
         $info.UseShellExecute = $false
         $info.CreateNoWindow = $true
         $info.RedirectStandardOutput = $true
@@ -12,7 +12,7 @@
         $process = [System.Diagnostics.Process]::Start($info)
         try {
             if (-not $process.WaitForExit(5000)) { $process.Kill(); return $false }
-            return $process.ExitCode -eq 0
+            return $process.ExitCode -eq 0 -and -not [string]::IsNullOrWhiteSpace($process.StandardOutput.ReadToEnd())
         } finally { $process.Dispose() }
     }
     if (Test-DockerReady) { return }

@@ -5,6 +5,11 @@
 $ErrorActionPreference = 'Stop'
 . "$PSScriptRoot\start-queue.ps1"
 
+function Read-ProjectDocker([string[]]$Arguments, [string]$Failure) {
+    $result = docker @Arguments
+    if ($LASTEXITCODE -ne 0) { throw $Failure }
+    return $result -join [Environment]::NewLine
+}
 $script:Checks = 0
 function Assert-QueueTest([bool]$Condition, [string]$Message) {
     if (-not $Condition) { throw "FAIL: $Message" }
@@ -179,6 +184,7 @@ $ErrorActionPreference = 'Stop'
 . $StartQueuePath
 function Get-WindowsReservedTcpRanges { @() }
 function Get-CimInstance { @() }
+function Read-ProjectDocker([string[]]$Arguments, [string]$Failure) { (docker @Arguments) -join [Environment]::NewLine }
 $script:ComposeCalls = 0
 $script:RouteCalls = 0
 function docker {
@@ -231,6 +237,7 @@ Write-Output 'NESTED_REAL_PROBE_OK'
     $oldPath = Join-Path $oldDirectory 'start-queue.ps1'
     [IO.File]::WriteAllText($oldPath, $oldSource)
     Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'queue-ports.ps1') -Destination (Join-Path $oldDirectory 'queue-ports.ps1')
+    Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'docker-query.ps1') -Destination (Join-Path $oldDirectory 'docker-query.ps1')
     $windowsPowerShell = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
     $oldOutput = @(& $windowsPowerShell -NoProfile -ExecutionPolicy Bypass -File $outerPath -StartQueuePath $oldPath -ProjectRoot (Join-Path $scopeRoot 'old-project'))
     $oldExitCode = $LASTEXITCODE

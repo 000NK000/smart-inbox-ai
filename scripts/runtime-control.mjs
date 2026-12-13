@@ -44,7 +44,10 @@ export function createRuntimeControl(root, execute = runPowerShell) {
       .catch(error => {
         appendFileSync(join(directory, 'errors.log'), `${new Date().toISOString()} ${error.stack || error}\n`)
         const portFailure = /ports are not available|bind:.*(?:forbidden|access permissions|already in use)/i.test(String(error))
-        save('error', portFailure
+        const dockerTimeout = /Docker query timed out/i.test(String(error))
+        save('error', dockerTimeout
+          ? 'Docker Desktop 查询超时，后台状态尚未确认。请检查 Docker Desktop 后重试。'
+          : portFailure
           ? '后台端口被占用或被 Windows 保留，邮件队列无法启动。需要调整端口配置后恢复运行；详情见 .smart-inbox/runtime/errors.log。'
           : '切换未完成。请点击恢复运行重试，详情见 .smart-inbox/runtime/errors.log。')
       }).finally(async () => {

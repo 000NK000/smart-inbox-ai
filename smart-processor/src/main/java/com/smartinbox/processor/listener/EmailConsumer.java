@@ -18,7 +18,9 @@ import java.util.concurrent.TimeUnit;
 
 @Component
 @ConditionalOnProperty(name = "smart.mq.email.enabled", havingValue = "true")
-@RocketMQMessageListener(topic = "EMAIL_RAW_TOPIC", consumerGroup = "email-processor-group-v4", consumeThreadMax = 20)
+// Let in-flight summaries finish before closing H2 and Redis. An idle pool exits immediately.
+@RocketMQMessageListener(topic = "EMAIL_RAW_TOPIC", consumerGroup = "email-processor-group-v4",
+        consumeThreadMax = 20, awaitTerminationMillisWhenShutdown = 180_000)
 public class EmailConsumer implements RocketMQListener<EmailDTO> {
 
     private static final Logger logger = LoggerFactory.getLogger(EmailConsumer.class);
@@ -67,6 +69,11 @@ public class EmailConsumer implements RocketMQListener<EmailDTO> {
                     email.getTimestamp(),
                     externalId);
 
+            // An interrupted NIO write can close H2's shared file channel. Reject
+            // the delivery for retry before doing any database or Redis I/O.
+            if (Thread.currentThread().isInterrupted()) {
+                throw new IllegalStateException("Mail processing interrupted before save");
+            }
             result.setHtmlContent(email.getHtmlContent());
             result.setBodySynced(true);
             try {
@@ -90,9 +97,14 @@ public class EmailConsumer implements RocketMQListener<EmailDTO> {
             logger.error("Error consuming MQ email: {}", email.getSubject(), e);
             throw e;
         } finally {
-            redisTemplate.execute(new org.springframework.data.redis.core.script.DefaultRedisScript<Long>(
+            boolean interrupted = Thread.interrupted();
+            try {
+                redisTemplate.execute(new org.springframework.data.redis.core.script.DefaultRedisScript<Long>(
                     "if redis.call('get',KEYS[1]) == ARGV[1] then return redis.call('del',KEYS[1]) else return 0 end", Long.class),
-                    java.util.List.of(dedupKey), owner);
+                        java.util.List.of(dedupKey), owner);
+            } finally {
+                if (interrupted) Thread.currentThread().interrupt();
+            }
         }
     }
 

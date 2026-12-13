@@ -20,19 +20,23 @@ function Invoke-ShutdownStage([string]$Name, [scriptblock]$Work) {
     }
 }
 
-function Owned-Java([string]$Module) {
+function Owned-Java([string]$Module, [object[]]$JavaProcesses) {
     $jar = Join-Path $projectRoot "smart-$Module\target\smart-$Module-1.0.0-SNAPSHOT.jar"
-    @(Get-CimInstance Win32_Process -Filter "Name='java.exe'" | Where-Object { $_.CommandLine -like "*$jar*" })
+    @($JavaProcesses | Where-Object { $_.CommandLine -and $_.CommandLine.IndexOf($jar, [StringComparison]::OrdinalIgnoreCase) -ge 0 })
 }
 function Stop-ServiceGracefully([string]$Module) {
-    foreach ($process in (Owned-Java $Module)) {
-        $signal = Join-Path $runtimeDir "stop-$Module"
-        [IO.File]::WriteAllText($signal, [string]$process.ProcessId)
-        $deadline = (Get-Date).AddSeconds(240)
-        while (Get-Process -Id $process.ProcessId -ErrorAction SilentlyContinue) {
-            if ((Get-Date) -gt $deadline) { throw "Timed out waiting for $Module to save and stop. No process was forcibly killed." }
-            Start-Sleep -Milliseconds 500
-        }
+    $owned = @(Owned-Java $Module $shutdownProcesses)
+    if ($owned.Count -gt 1) { throw "Multiple instances of $Module detected. Dependencies remain available." }
+    foreach ($process in $owned) {
+        $handle = Get-Process -Id $process.ProcessId -ErrorAction Stop
+        try {
+            # Acquire the process handle before sending the PID-specific signal.
+            $null = $handle.Handle
+            $signal = Join-Path $runtimeDir "stop-$Module"
+            [IO.File]::WriteAllText($signal, [string]$process.ProcessId)
+            if (-not $handle.WaitForExit(240000)) { throw "Timed out waiting for $Module to save and stop. No process was forcibly killed." }
+            if ($handle.ExitCode -ne 0) { throw "$Module exited abnormally. Dependencies remain available." }
+        } finally { $handle.Dispose() }
     }
 }
 try {
@@ -47,6 +51,7 @@ if ($Action -eq 'cleanup') { Stop-ProjectContainersGracefully $projectRoot $opti
 
 Invoke-ShutdownStage 'total' {
 Write-Output 'PROGRESS:正在停止收信，并等待本地数据保存…'
+$shutdownProcesses = @(Get-CimInstance Win32_Process -Filter "Name='java.exe'")
 Invoke-ShutdownStage 'gateway' { Stop-ServiceGracefully 'gateway' }
 Invoke-ShutdownStage 'collector' { Stop-ServiceGracefully 'collector' }
 Invoke-ShutdownStage 'processor' { Stop-ServiceGracefully 'processor' }
@@ -74,7 +79,16 @@ if (@($loaded.models | Where-Object name -eq $model).Count) {
 }
 }
 Write-Output 'PROGRESS:正在停止本项目容器…'
-Invoke-ShutdownStage 'containers' { Stop-ProjectContainersGracefully $projectRoot ($optional + $required) }
+Invoke-ShutdownStage 'containers' {
+    # Refuse to stop dependencies if a service appeared during the drain.
+    if (Get-Process -Name java -ErrorAction SilentlyContinue) {
+        $remainingJava = @(Get-CimInstance Win32_Process -Filter "Name='java.exe'")
+        foreach ($service in 'gateway','collector','processor') {
+            if (Owned-Java $service $remainingJava) { throw "$service is still running. Dependencies remain available." }
+        }
+    }
+    Stop-ProjectContainersGracefully $projectRoot ($optional + $required)
+}
 Write-Output 'PROGRESS:待机完成，关闭开关即可恢复'
 }
 } finally { $operationLock.Dispose() }
