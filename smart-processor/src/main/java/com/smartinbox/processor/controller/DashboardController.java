@@ -417,7 +417,7 @@ public class DashboardController {
         return result;
     }
 
-    private List<NewsItem> parseRss(byte[] xml, String region) throws Exception {
+    public List<NewsItem> parseRss(byte[] xml, String region) throws Exception {
         return parseRss(xml, region, null);
     }
 
@@ -450,7 +450,7 @@ public class DashboardController {
             if (source.isBlank()) {
                 source = "world".equals(region) ? "" : "微博热搜";
             }
-            result.add(new NewsItem(cleanTitle(title), link, source, publishedAt, summary));
+            result.add(new NewsItem("digest".equals(region) ? title : cleanTitle(title), link, source, publishedAt, summary));
         }
         return result;
     }

@@ -20,7 +20,7 @@ npm ci
 npm run demo
 ```
 
-Open **http://127.0.0.1:5179/demo.html**. The demo uses the real Vue interface with fictional fixtures and supports the **dashboard, mail list/details, and job-application board**. It is a read-only visual preview: other panels and write actions are intentionally unavailable, and no live AI analysis runs.
+Open **http://127.0.0.1:5179/demo.html**. The demo uses the real Vue interface with fictional fixtures and supports the **dashboard, daily brief, news editions, mail list/details, and job-application board with local Excel export**. It is a read-only visual preview: other panels and write actions are intentionally unavailable, and no live AI analysis runs.
 
 The separate demo configuration has no backend API proxy or runtime-control plugin. Demo requests resolve to fixtures or fail explicitly; location access is disabled. Use the [full local setup](#run-locally-windows) for live integrations and persistent workflows.
 
@@ -39,10 +39,18 @@ The desktop home screen uses **four equal-width cards per row** with a consisten
 
 - Open **Starred** or **Snoozed** directly from the mail card. The weather card shows the hourly temperature trend and peak rain probability when available.
 - Check due and overdue counts on the task card. Add new items in **Tasks**. The separate quick-entry bar has been removed.
-- Use the **Today** and **U.S. media trends** shortcuts beside the clock in this public build. The separate personal and news briefing services are outside this release.
+- Open **Daily brief** or **News brief** beside the clock. The task card also opens the Today view.
 - Open **More** below the grid for focus tracking and coding practice. Desktop users also have phone pairing, credentials and backups there. The language switch stays in the footer.
 
 ![English dashboard with synthetic demonstration data](docs/images/dashboard-en.jpg)
+
+### Daily brief and news brief
+
+**Daily brief** combines recent mail from the five-day inbox window, due reminders, open tasks and weather. The processor prepares a Chinese report with local Ollama before you open the page. Open the original email or expand a task directly from an item. **Keep** carries an item forward. Removing a mail item hides that message from future briefs. Removing a task or forecast applies to the current edition only. Source messages and tasks stay intact.
+
+**News brief** separates Chinese and English reporting from the previous 24 hours. Each story includes its publisher, publication time, highlights and a link to the article. A local model selects supporting sentences. If the model is unavailable, the app labels the source excerpts. The two editions refresh independently and retain the last successful result on failure.
+
+Both reports refresh at **09:00 on the host computer** and catch up after a missed run. The desktop offers manual updates. News retrieval contacts public publishers. The personal briefing uses a loopback model endpoint and stores its encrypted report and choices locally. The demo uses sample reports and disables changes.
 
 ### Email with context and follow-up actions
 
@@ -53,6 +61,12 @@ Read the message, manage its local inbox state, and request an explanation or re
 ### Job applications connected to recruiting mail
 
 Track an application from preparation to outcome, with related messages and suggested next steps.
+
+Choose **Export all XLSX** to download every saved application, including stages hidden by filters. The workbook has one row per record, a frozen header and Excel filters. It includes company, role, location, submission status, stage, outcome, application date and follow-up date. Missing dates stay blank.
+
+Preparing without a submission date means **Not submitted**. A date on a preparing record or an unknown stage means **Check status**. All later stages count as **Submitted**, including rejected and withdrawn applications. A role absent from the tracker has no known status.
+
+The browser creates the file locally, excluding mail, notes, links and internal IDs. Review the remaining fields before sharing the workbook. There is no automatic upload to an AI service.
 
 ![English job application tracker with fictional companies and roles](docs/images/career-en.jpg)
 

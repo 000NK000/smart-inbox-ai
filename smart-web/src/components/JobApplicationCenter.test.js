@@ -58,6 +58,7 @@ async function mountCareer(options = {}) {
     }
   }
   const component = compile({
+    '../utils/applicationExport.js': { downloadApplications: (items, english) => calls.push({ method: 'export', count: items.length, english }) },
     vue: Vue, axios, '../i18n/index.js': i18n,
     'element-plus': {
       ElMessage: Object.fromEntries(['error', 'success', 'warning'].map(type => [type, message => messages.push({ type, message })])),
@@ -255,5 +256,17 @@ test('an unlink version conflict refreshes the board, preserves the draft, and r
     assert.match(document.querySelector('.editor').textContent, /草稿已保留/)
     i18n.setLocale('en-US'); await tick()
     assert.match(document.querySelector('.editor').textContent, /Close and reopen the application/)
+  } finally { app.cleanup() }
+})
+
+test('Excel export includes all records even with a different stage selected', async () => {
+  const app = await mountCareer()
+  try {
+    await click(document.querySelector('.stage-strip button'))
+    await click(document.querySelector('.export-xlsx'))
+    assert.deepEqual(app.calls.at(-1), { method: 'export', count: 2, english: false })
+    i18n.setLocale('en-US'); await tick()
+    await click(document.querySelector('.export-xlsx'))
+    assert.equal(app.calls.at(-1).english, true)
   } finally { app.cleanup() }
 })

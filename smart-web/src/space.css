@@ -44,7 +44,7 @@ html.dark {
 }
 .workspace-shell[data-page="applications"] { --beacon: var(--space-amber); }
 .workspace-shell:is([data-page="tasks"],[data-page="today"],[data-page="calendar"]) { --beacon: var(--space-violet); }
-.workspace-shell:is([data-page="stocks"],[data-page="weather"]) { --beacon: var(--space-green); }
+.workspace-shell:is([data-page="stocks"],[data-page="weather"],[data-page="news-brief"]) { --beacon: var(--space-green); }
 .workspace-shell:is([data-page="hotspot-center"],[data-page="social-trends"],[data-page="watch-center"]) { --beacon: #ff9abe; }
 .workspace-shell .workspace-header {
   background: linear-gradient(90deg, #08152bf7, #112548f5, #08152bf7);

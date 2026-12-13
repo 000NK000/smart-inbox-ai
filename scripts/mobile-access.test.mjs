@@ -285,3 +285,21 @@ test('production storage protection restricts Windows ACL to the current user', 
   const result = spawnSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', "$ErrorActionPreference='Stop'; $sid=[System.Security.Principal.WindowsIdentity]::GetCurrent().User.Value; $acls=@([System.IO.Directory]::GetAccessControl($env:SMART_INBOX_MOBILE_DIRECTORY),[System.IO.File]::GetAccessControl([System.IO.Path]::Combine($env:SMART_INBOX_MOBILE_DIRECTORY,'sessions.json'))); foreach($acl in $acls){foreach($rule in $acl.Access){if($rule.IdentityReference.Translate([System.Security.Principal.SecurityIdentifier]).Value -ne $sid){throw 'Unexpected ACL identity'}}}; 'OK'"], { windowsHide: true, encoding: 'utf8', env: { ...process.env, SMART_INBOX_MOBILE_DIRECTORY: join(f.root, '.smart-inbox/mobile') } })
   assert.equal(result.status, 0, result.stderr); assert.match(result.stdout, /OK/)
 })
+
+test('paired mobile clients can read briefs but cannot access the raw digest or trigger news refresh', async t => {
+  const f = await fixture(t)
+  const path = '/api/mails/daily-brief/analysis'
+  const news = '/api/dashboard/news-brief'
+  assert.equal((await f.mobileCall(path, { method: 'POST', body: {} })).code, 401)
+  assert.equal((await f.mobileCall(news)).code, 401)
+  const { cookie } = await f.pair()
+  const headers = { cookie }
+  const post = { method: 'POST', body: {}, headers }
+  assert.equal((await f.mobileCall(news, { headers })).code, 200)
+  assert.equal((await f.mobileCall(news, post)).code, 403)
+  const response = await f.mobileCall(path, post)
+  assert.equal(response.code, 200)
+  assert.equal(response.headers['cache-control'], 'no-store')
+  assert.equal((await f.mobileCall(path, { headers })).code, 403)
+  assert.equal((await f.mobileCall('/api/mails/daily-brief', post)).code, 403)
+})

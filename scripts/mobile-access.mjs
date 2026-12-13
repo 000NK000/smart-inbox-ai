@@ -17,7 +17,7 @@ const pages = new Set(['/', '/index.html', '/inbox', '/tasks', '/calendar', '/jo
 // Explicitly authorized business methods only. New backend endpoints stay private.
 const routes = [
   ['GET', '/api/mails/(summaries|revision|reminders|task-plan|task-plan/progress|[0-9]+)'],
-  ['POST', '/api/mails/([0-9]+/(analysis|reminder-ack)|task-plan/(refresh|retry))'],
+  ['POST', '/api/mails/([0-9]+/(analysis|reminder-ack)|task-plan/(refresh|retry)|daily-brief/analysis)'],
   ['PATCH', '/api/mails/[0-9]+/(read|star|snooze)'],
   ['GET', '/api/tasks(/summary)?'], ['POST', '/api/tasks(/from-mail)?'],
   ['PUT|DELETE', `/api/tasks/${ID}`], ['PATCH', `/api/tasks/${ID}/completion`],
@@ -29,6 +29,7 @@ const routes = [
   ['GET', '/api/practice(/(groups|solutions))?'], ['POST', '/api/practice/(groups|attempts)'],
   ['PATCH', '/api/practice/[0-9]+/group'], ['DELETE', '/api/practice/[0-9]+'],
   ['GET|PUT', '/api/practice/[0-9]+/solution'], ['GET', `/api/practice/solution-images/${ID}`],
+  ['GET', '/api/dashboard/news-brief'],
   ['GET', '/api/dashboard/(news|us-news|trends|weather|watch|watchlist|preferences)'],
   ['POST', '/api/dashboard/(us-news/(brief|translate)|weather/analysis|watchlist)'],
   ['PUT', '/api/dashboard/preferences'], ['PUT|DELETE', `/api/dashboard/watchlist/${ID}`],

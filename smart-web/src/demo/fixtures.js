@@ -13,7 +13,7 @@ export function createFixtures(now = Date.now()) {
     { id: 'demo-2', company: 'Maple Cloud', role: 'Backend Engineering Intern', stage: 'ASSESSMENT', location: 'Toronto', notes: 'Practice data structures and explain time complexity.', linkedMails: [], version: 0 },
     { id: 'demo-3', company: 'Harbor Systems', role: 'Platform Engineer Intern', stage: 'INTERVIEW', location: 'Remote', notes: 'Review message retries, consistency, and API design.', linkedMails: [], version: 0 },
     { id: 'demo-4', company: 'Aurora Works', role: 'Full-stack Developer Intern', stage: 'PREPARING', location: 'Hybrid', notes: 'Tailor project examples to the role.', linkedMails: [], version: 0 },
-  ].map(app => ({ ...app, appliedAt: ago(48), nextActionAt: now + 86400000, linkedMails: app.linkedMails.map(mail => ({ ...mail, receivedAt: mail.createdTime })) }))
+  ].map(app => ({ ...app, appliedAt: app.stage === 'PREPARING' ? null : ago(48), nextActionAt: now + 86400000, linkedMails: app.linkedMails.map(mail => ({ ...mail, receivedAt: mail.createdTime })) }))
   const day = new Date(now).toISOString().slice(0, 10)
   return { now, mails, applications, weather: { timezone: 'UTC',
     current: { time: day + 'T12:00', temperature_2m: 21, apparent_temperature: 20, relative_humidity_2m: 55, wind_speed_10m: 8, weather_code: 2 },
@@ -32,7 +32,30 @@ export function createDemoAdapter(fixtures = createFixtures()) {
     let data
     const params = config.params || {}
     const visible = fixtures.mails.filter(m => params.view !== 'SNOOZED' && !m.inboxRead && (params.source == null || m.source === params.source) && (params.view !== 'STARRED' || m.starred) && (!params.q || (m.subject + m.content).toLowerCase().includes(params.q.toLowerCase())))
-    if (path === '/api/mails/revision') data = { totalElements: visible.length, version: 'demo-1' }
+    if (path === '/api/mails/daily-brief/analysis' && method === 'post' &&
+        (!config.data || config.data === '{}' || (typeof config.data === 'object' && !Object.keys(config.data).length))) {
+      const date = new Date(fixtures.now).toISOString().slice(0, 10)
+      const mail = fixtures.mails[0], task = fixtures.tasks[0]
+      data = { state: 'READY', completed: 3, total: 3, report: {
+        date, generatedAt: fixtures.now, zone: 'UTC', scanned: fixtures.mails.length, weatherAvailable: true,
+        lines: [
+          { group: 'WEATHER', text: '多伦多目前 21°C，体感 20°C。今天剩余时段降雨概率最高为 5%，傍晚气温会下降。' },
+          { group: 'MAIL', mailId: mail.id, reason: 'INTERVIEW', title: mail.subject, receivedAt: mail.createdTime,
+            text: 'Northstar Labs 邀请你参加 45 分钟的技术面试。请在周五前回复可参加的时间，并准备项目介绍、Java 基础和编程题。' },
+          { group: 'UPCOMING', taskId: task.id, priority: task.priority, dueAt: task.dueAt,
+            text: '明天前准备好面试项目介绍，重点说明如何避免重复处理、限制并发，以及一次排查问题的经历。' }
+        ]
+      }}
+    } else if (path === '/api/dashboard/news-brief' && method === 'get') {
+      const generated = fixtures.now
+      const story = { published: generated - 3600000, ai: false }
+      data = { updating: false,
+        zh: { generated, items: [{ ...story, title: '示例市图书馆延长开放时间', source: '虚构新闻示例',
+          summary: '下周起，示例市图书馆工作日闭馆时间从下午六点延至晚上九点。试行期间，读者可以提前一天预约晚间自习室。', url: 'https://example.org/library' }] },
+        en: { generated, items: [{ ...story, title: 'Weekend rail service expands', source: 'Fictional City News',
+          summary: 'The regional rail operator will add two evening departures on Saturdays starting next month. Passengers can use existing commuter passes on both trains.', url: 'https://example.org/rail' }] }
+      }
+    } else if (path === '/api/mails/revision') data = { totalElements: visible.length, version: 'demo-1' }
     else if (path === '/api/mails/summaries') data = { content: visible, totalElements: visible.length }
     else if (/^\/api\/mails\/\d+$/.test(path)) data = fixtures.mails.find(m => String(m.id) === path.split('/').at(-1))
     else if (path === '/api/tasks/summary') data = { version: 'demo-1', total: 2, open: 2, completed: 0, dueToday: 1, overdue: 0, upcoming: 1, noDeadline: 0 }

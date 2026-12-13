@@ -85,6 +85,8 @@
       </section>
 
       <TaskManager v-else-if="page === 'tasks'" @open-mail="openMailDetail" />
+      <DailyNews v-else-if="page === 'news-brief'" :mobile="mobile" @navigate="navigate" />
+      <DailyBrief v-else-if="page === 'brief'" :now="now" @open-mail="openMailDetail" @navigate="navigate" />
       <TodayDashboard v-else-if="page === 'today'" @open-mail="openMailDetail" @navigate="navigate" />
       <CalendarCenter v-else-if="page === 'calendar'" @open-mail="openMailDetail" @navigate="navigate" />
       <JobApplicationCenter v-else-if="page === 'applications'" @open-mail="openMailDetail" />
@@ -171,6 +173,8 @@ const InboxChat = createAsyncPanel(() => import('./components/InboxChat.vue'))
 const MailBody = createAsyncPanel(() => import('./components/MailBody.vue'))
 const MailTaskPlan = createAsyncPanel(() => import('./components/MailTaskPlan.vue'))
 const CredentialManager = createAsyncPanel(() => import('./components/CredentialManager.vue'))
+const DailyBrief = createAsyncPanel(() => import('./components/DailyBrief.vue'))
+const DailyNews = createAsyncPanel(() => import('./components/DailyNews.vue'))
 const TodayDashboard = createAsyncPanel(() => import('./components/TodayDashboard.vue'))
 const CalendarCenter = createAsyncPanel(() => import('./components/CalendarCenter.vue'))
 const JobApplicationCenter = createAsyncPanel(() => import('./components/JobApplicationCenter.vue'))
@@ -282,8 +286,8 @@ const dateLabel = computed(() => new Intl.DateTimeFormat(dateLocale.value, { mon
 const availableLocations = computed(() => detectedLocation.value ? [detectedLocation.value, ...locations] : locations)
 const activeLocation = computed(() => availableLocations.value.find(item => item.key === locationKey.value) || locations[0])
 
-const pageTitle = computed(() => ({ 'mobile-connection': t('手机连接'), stocks: t('股票中心'), practice: t('刷题进度与熟练度'), focus: t('专注与每周复盘'), applications: t('求职与申请中心'), calendar: t('日历与课程中心'), today: t('今日安排'), operations: t('运行与备份'), mail: t('邮件'), tasks: t('任务管理'), weather: t('今日天气'), 'hotspot-center': t('热点中心'), 'social-trends': t('平台热榜'), 'world-news': t('美国媒体热榜'), 'watch-center': t('追剧中心'), credentials: t('密钥管理') }[page.value] || 'Smart Inbox'))
-const pageEyebrow = computed(() => ({ 'mobile-connection': 'PRIVATE MOBILE ACCESS', stocks: 'PORTFOLIO & RESEARCH', practice: 'JAVA · INTERVIEW PREP', focus: 'FOCUS & REVIEW', applications: 'CAREER PIPELINE', calendar: 'CALENDAR', today: 'TODAY', operations: 'SYSTEM', mail: 'INBOX', tasks: 'REMINDERS', weather: 'WEATHER', 'hotspot-center': 'TRENDS & NEWS', 'social-trends': 'SOCIAL TRENDS', 'world-news': 'U.S. MEDIA', 'watch-center': 'DOUBAN × IMDb × RT', credentials: 'LOCAL VAULT' }[page.value] || 'SMART INBOX'))
+const pageTitle = computed(() => ({ brief: t('每日简报'), 'news-brief': t('新闻简报'), 'mobile-connection': t('手机连接'), stocks: t('股票中心'), practice: t('刷题进度与熟练度'), focus: t('专注与每周复盘'), applications: t('求职与申请中心'), calendar: t('日历与课程中心'), today: t('今日安排'), operations: t('运行与备份'), mail: t('邮件'), tasks: t('任务管理'), weather: t('今日天气'), 'hotspot-center': t('热点中心'), 'social-trends': t('平台热榜'), 'world-news': t('美国媒体热榜'), 'watch-center': t('追剧中心'), credentials: t('密钥管理') }[page.value] || 'Smart Inbox'))
+const pageEyebrow = computed(() => ({ brief: 'DAILY BRIEF', 'news-brief': 'NEWS DIGEST', 'mobile-connection': 'PRIVATE MOBILE ACCESS', stocks: 'PORTFOLIO & RESEARCH', practice: 'JAVA · INTERVIEW PREP', focus: 'FOCUS & REVIEW', applications: 'CAREER PIPELINE', calendar: 'CALENDAR', today: 'TODAY', operations: 'SYSTEM', mail: 'INBOX', tasks: 'REMINDERS', weather: 'WEATHER', 'hotspot-center': 'TRENDS & NEWS', 'social-trends': 'SOCIAL TRENDS', 'world-news': 'U.S. MEDIA', 'watch-center': 'DOUBAN × IMDb × RT', credentials: 'LOCAL VAULT' }[page.value] || 'SMART INBOX'))
 const outlookStatusMessage = computed(() => {
   const state = outlookStatus.value.sync?.failureCode || outlookStatus.value.desktopState
   if (state === 'offline') return t('经典 Outlook 处于离线模式，请恢复网络并关闭脱机工作。')

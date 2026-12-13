@@ -18,13 +18,13 @@
           <strong>{{ clock }}</strong>
           <span>{{ dateLabel }}</span>
           <div class="brief-links">
-            <button class="brief-entry" type="button" @click="$emit('navigate', 'today')">
+            <button class="brief-entry" type="button" @click="$emit('navigate', 'brief')">
               <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="3" width="16" height="18" rx="3"/><path d="M8 8h8M8 12h8M8 16h4"/></svg>
-              {{ t('今日安排') }} <span aria-hidden="true">›</span>
+              {{ t('每日简报') }} <span aria-hidden="true">›</span>
             </button>
-            <button class="brief-entry news-entry" type="button" @click="$emit('navigate', 'world-news')">
+            <button class="brief-entry news-entry" type="button" @click="$emit('navigate', 'news-brief')">
               <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 5h14v14a2 2 0 0 0 2 2H5a2 2 0 0 1-2-2z M17 9h4v10a2 2 0 0 1-2 2 M7 9h6M7 13h6M7 17h3"/></svg>
-              {{ t('美国媒体热榜') }} <span aria-hidden="true">›</span>
+              {{ t('新闻简报') }} <span aria-hidden="true">›</span>
             </button>
           </div>
         </div>

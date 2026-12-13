@@ -27,3 +27,16 @@ test('demo starts the local workspace after the mobile-shell change without a li
     ['/api/mobile/pair'], ['/api/stocks/holdings'], ['https://unknown.example.com/api/runtime/status'],
   ]) await assert.rejects(fetch(input, options), /Network requests are disabled/)
 })
+
+test('demo provides separate fictional briefings and rejects changes', async () => {
+  const adapter = createDemoAdapter()
+  const daily = { url: '/api/mails/daily-brief/analysis', method: 'post', data: '{}' }
+  const news = { url: '/api/dashboard/news-brief' }
+  const { report } = (await adapter(daily)).data
+  assert.equal(report.lines[1].mailId, 901)
+  assert.equal(report.lines[2].taskId, 'demo-task-1')
+  const { zh, en } = (await adapter(news)).data
+  assert.notEqual(zh.items[0].url, en.items[0].url)
+  await assert.rejects(adapter({ ...daily, data: { action: 'DELETE' } }))
+  await assert.rejects(adapter({ ...news, method: 'post' }))
+})

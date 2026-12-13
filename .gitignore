@@ -72,3 +72,6 @@ debug_*.bat
 私人文档/
 private-docs/
 项目启动方式.txt
+
+# Personal job application exports
+*.xlsx

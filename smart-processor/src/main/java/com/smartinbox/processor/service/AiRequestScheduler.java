@@ -13,7 +13,7 @@ import java.util.concurrent.atomic.AtomicLong;
 @Component
 public class AiRequestScheduler implements AutoCloseable {
     public enum Feature {
-        NEWS_BRIEF(0, 75, 700), NEWS_TRANSLATION(0, 120, 2200), CHAT(0, 120, 1200),
+        DAILY_BRIEF(7, 150, 1600), NEWS_BRIEF(0, 75, 700), NEWS_TRANSLATION(0, 120, 2200), CHAT(0, 120, 1200),
         WEATHER(1, 60, 450), CHAT_RETRIEVAL(0, 60, 0), MAIL_INSIGHT(0, 180, 1900), MAIL_EMBEDDING(10, 150, 0),
         MAIL_SUMMARY(10, 150, 800), JOB_MAIL(15, 150, 1400), MAIL_TASK(20, 150, 1600), MAIL_REVIEW(20, 150, 1200);
         final int priority;

@@ -1,4 +1,7 @@
 export default {
+  '导出全部 XLSX': 'Export all XLSX',
+  '导出所有阶段，忽略筛选。不包含备注、邮件或链接。': 'All stages, regardless of filters. Excludes notes, emails and links.',
+  '导出失败，请重试。': 'Export failed. Please retry.',
   '日历与课程中心': 'Calendar & Courses',
   '日历与课程': 'Calendar & Courses',
   '课程、考试、面试，还有每一个重要的截止时刻。': 'Keep classes, exams, interviews, and important deadlines in one place.',
