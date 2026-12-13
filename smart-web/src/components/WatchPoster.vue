@@ -22,5 +22,5 @@ function retry() { attempt.value++; failed.value = false }
 </script>
 
 <style scoped>
-.watch-poster{position:relative;display:grid;width:100%;height:100%;overflow:hidden;place-items:center;background:#dfe7f2;color:#6f7b90;border-radius:inherit}.poster-placeholder{font-weight:850;font-size:1.15em}.watch-poster img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}.poster-retry{position:absolute;bottom:15px;left:50%;transform:translateX(-50%);white-space:nowrap;border:0;border-radius:9px;padding:8px 10px;color:#4a5d7c;background:#ffffffde;cursor:pointer;font-size:11px}
+.watch-poster{position:relative;display:grid;width:100%;height:100%;overflow:hidden;place-items:center;background:var(--space-soft);color:var(--space-muted);border-radius:inherit}.poster-placeholder{font-weight:850;font-size:1.15em}.watch-poster img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}.poster-retry{position:absolute;bottom:15px;left:50%;transform:translateX(-50%);white-space:nowrap;border:0;border-radius:9px;padding:8px 10px;color:var(--space-text);background:var(--space-panel);cursor:pointer;font-size:11px}
 </style>

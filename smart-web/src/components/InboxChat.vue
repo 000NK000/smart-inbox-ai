@@ -110,7 +110,7 @@ const sendMessage = async () => {
   width: 60px;
   height: 60px;
   font-size: 24px;
-  box-shadow: 0 4px 10px rgba(0,0,0,0.2);
+  box-shadow: 0 4px 10px #01071640;
   z-index: 9999;
 }
 
@@ -118,7 +118,7 @@ const sendMessage = async () => {
   height: 300px;
   overflow-y: auto;
   padding: 10px;
-  background-color: #f9f9f9;
+  background-color: var(--space-raised);
   border-radius: 4px;
   display: flex;
   flex-direction: column;
@@ -148,13 +148,13 @@ const sendMessage = async () => {
 
 .message.user .bubble {
   background-color: #409EFF;
-  color: #fff;
+  color: var(--space-text);
   border-top-right-radius: 2px;
 }
 
 .message.ai .bubble {
-  background-color: #e4e7ed;
-  color: #303133;
+  background-color: var(--space-soft);
+  color: var(--space-text);
   border-top-left-radius: 2px;
 }
 

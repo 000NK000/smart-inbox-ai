@@ -1,7 +1,7 @@
 <template>
   <ElConfigProvider :locale="elementLocale">
   <div v-if="mobile ? workspaceStarted : runtime.mode === 'active'" v-show="runtime.mode === 'active'" :inert="runtime.mode !== 'active' || undefined">
-  <InboxWorkspace :mobile="mobile">
+  <InboxWorkspace :mobile="mobile" :paused="paused || runtime.mode !== 'active'">
     <template v-if="!mobile" #standby>
       <div class="power-controls">
         <StandbySwitch :mode="runtime.mode" :busy="requesting" @toggle="toggle" />

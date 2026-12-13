@@ -1,0 +1,123 @@
+/* Shared workspace palette, including teleported dialogs. */
+html.dark {
+  color-scheme: dark;
+  --space-text: #ebf4ff;
+  --space-muted: #a8bfdd;
+  --space-panel: #0f203b;
+  --space-raised: #152b4a;
+  --space-soft: #1a3152;
+  --space-control: #19365a;
+  --space-field: #091830;
+  --space-line: #2b486c;
+  --space-hover: #1a385f;
+  --space-selected: #1e4679;
+  --space-link: #86ceff;
+  --space-green: #61e6c0;
+  --space-green-bg: #113b3e;
+  --space-red: #ff9ba9;
+  --space-red-bg: #432339;
+  --space-amber: #ffc486;
+  --space-amber-bg: #413128;
+  --space-violet: #c6adff;
+  --space-violet-bg: #312750;
+  --beacon: #73d6ff;
+  --space-sky: linear-gradient(#07142b66,#060f22b3),
+    url('./assets/dashboard/stars.svg') 0 0 / 620px 400px,
+    radial-gradient(ellipse 68% 720px at 3% 0%, #113768, transparent),
+    radial-gradient(ellipse 55% 740px at 100% 50vh, #211c4b, transparent), #050c1d;
+  --el-bg-color: var(--space-panel);
+  --el-bg-color-overlay: #122541;
+  --el-bg-color-page: #081329;
+  --el-text-color-primary: var(--space-text);
+  --el-text-color-regular: #c5d8ed;
+  --el-text-color-secondary: var(--space-muted);
+  --el-border-color: var(--space-line);
+  --el-border-color-light: #274263;
+  --el-border-color-lighter: #213a59;
+  --el-fill-color-blank: var(--space-field);
+  --el-fill-color-light: var(--space-raised);
+  --el-fill-color-lighter: var(--space-soft);
+  --el-mask-color: #030a1ab5;
+  background: #050c1d;
+  color: var(--space-text);
+  scrollbar-color: #35587f #081329;
+}
+.workspace-shell[data-page="applications"] { --beacon: var(--space-amber); }
+.workspace-shell:is([data-page="tasks"],[data-page="today"],[data-page="calendar"]) { --beacon: var(--space-violet); }
+.workspace-shell:is([data-page="stocks"],[data-page="weather"]) { --beacon: var(--space-green); }
+.workspace-shell:is([data-page="hotspot-center"],[data-page="social-trends"],[data-page="watch-center"]) { --beacon: #ff9abe; }
+.workspace-shell .workspace-header {
+  background: linear-gradient(90deg, #08152bf7, #112548f5, #08152bf7);
+  border-color: #42619399;
+  box-shadow: 0 10px 36px #01071745;
+}
+.workspace-header::after {
+  content: "";
+  position: absolute;
+  bottom: -1px;
+  left: 25%;
+  width: 50%;
+  height: 1px;
+  background: linear-gradient(90deg, transparent, var(--beacon), transparent);
+  filter: drop-shadow(0 0 6px var(--beacon));
+}
+.workspace-shell .page-identity { position: relative; gap: 3px; }
+.workspace-shell .page-identity span, .workspace-shell .eyebrow, .workspace-shell .kicker,
+.workspace-shell :is(.center-intro, .trends-intro) > div:first-child > span { color: var(--beacon); }
+.workspace-shell .online-dot { box-shadow: 0 0 0 4px #3dddab20, 0 0 12px #33ffbd80; background: #50ebbb; }
+.workspace-shell .home-button { background: #13294a; border: 1px solid #345d8e; color: #cfeaff; }
+.workspace-shell .home-button:hover { background: #204573; border-color: var(--beacon); }
+@media (min-width: 761px) {
+  .page-identity::before, .page-identity::after {
+    position: absolute;
+    content: "";
+    top: 50%;
+    width: 54px;
+    height: 6px;
+    background: radial-gradient(circle at 3px 3px, var(--beacon) 2px, transparent 2.5px),
+      linear-gradient(90deg, var(--beacon), transparent) center / 100% 1px no-repeat;
+  }
+  .page-identity::before { right: calc(100% + 16px); }
+  .page-identity::after { left: calc(100% + 16px); transform: rotate(180deg); }
+}
+.workspace-shell .workspace-content {
+  background: radial-gradient(ellipse 60% 440px at 50% 0, color-mix(in srgb, var(--beacon) 8%, transparent), transparent);
+}
+.workspace-content :is(.mail-card, .task-form, .task-row, .forecast-card, .ai-rain-card, .pipeline, .paper, .panel,
+  .source-card, .channel-card, .connection-card, .devices-panel, .ranking-section, .metrics article, .calendar-main, .totals > div) {
+  border: 1px solid var(--space-line);
+  box-shadow: 0 12px 32px #00071735, inset 0 1px 0 #a0d9ff0b;
+}
+.workspace-content :is(.paper, .pipeline, .task-form, .connection-card, .panel, .forecast-card, .channel-card) {
+  border-top-color: color-mix(in srgb, var(--beacon) 45%, var(--space-line));
+  background-image: radial-gradient(ellipse 80% 230px at 100% 0, color-mix(in srgb, var(--beacon) 7%, transparent), transparent);
+}
+.workspace-content :is(.mail-card, .task-row, .channel-card):hover { border-color: color-mix(in srgb, var(--beacon) 65%, var(--space-line)); }
+.workspace-shell .mail-card > p { color: #c3d5ec; }
+.workspace-shell :is(.mail-tabs, .inbox-tabs, .stage-strip, .stock-tabs) button.active,
+.workspace-shell .stock-tabs button[aria-pressed="true"] {
+  background: #1b426c;
+  color: #def5ff;
+  box-shadow: inset 0 0 0 1px #60beff80, 0 0 14px #267fff1c;
+}
+.workspace-shell .task-count { flex-shrink: 0; color: var(--beacon); text-shadow: 0 0 21px #ac77ff40; }
+.workspace-shell .weather-hero { border: 1px solid #49d0c966; box-shadow: 0 12px 48px #05122755; }
+.workspace-shell .channel-card.social-card { background: radial-gradient(ellipse at 10% 0, #66274470, transparent 70%), #151d39; }
+.workspace-shell .channel-card.media-card { background: radial-gradient(ellipse at 10% 0, #1c538d85, transparent 70%), #0e1d35; }
+.workspace-shell .totals > div:first-child { background: linear-gradient(135deg,#104145,#0c3143); border-color: #388483; }
+.workspace-shell .board .gain { color: var(--space-green); }
+.workspace-shell .board .loss { color: var(--space-red); }
+.workspace-shell .board input:focus, .workspace-shell .task-form :is(input,textarea,select):focus { outline: 2px solid var(--beacon); }
+:where(.workspace-shell, .mail-detail-sheet, .pairing-screen) :is(input,textarea)::placeholder { color: #91aaca; }
+:where(.workspace-shell, .mail-detail-sheet, .pairing-screen) :is(a, button, [tabindex]):focus-visible {
+  outline: 2px solid var(--beacon);
+  outline-offset: 2px;
+}
+:where(.workspace-shell, .mail-detail-sheet, .pairing-screen) :is(input, select, textarea) { accent-color: #4c9fff; }
+option { background: var(--space-panel); color: var(--space-text); }
+html.dark .el-dialog, html.dark .el-message-box { border: 1px solid var(--space-line); border-radius: 18px; max-width: calc(100vw - 24px); }
+html.dark .standby-screen, html.dark .pairing-screen { background: var(--space-sky); }
+html.dark .standby-card, html.dark .pairing-card { border: 1px solid var(--space-line); border-radius: 28px; background: #0e203beb; }
+html.dark .standby-card .sleep-icon { color: var(--beacon); box-shadow: 0 0 50px #398aff26; }
+html.dark .runtime-error { color: var(--space-red); }
+html.dark:has(.more-menu[open]) { overflow: hidden; }

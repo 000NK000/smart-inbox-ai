@@ -1,0 +1,31 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120" fill="none">
+  <defs>
+    <linearGradient id="glass" x1="0" y1="0" x2=".4" y2="1">
+      <stop stop-color="#fff0bd"/><stop offset=".4" stop-color="#ff9645"/><stop offset="1" stop-color="#96344a"/>
+    </linearGradient>
+    <radialGradient id="glow">
+      <stop stop-color="white"/><stop offset=".3" stop-color="#fff0bd" stop-opacity=".8"/>
+      <stop offset="1" stop-color="#ff9645" stop-opacity="0"/>
+    </radialGradient>
+    <filter id="blur" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="3"/></filter>
+    <g id="symbol" stroke="#fff0bd" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round">
+      <g transform="rotate(-10 60 52)">
+      <path d="M45 34V24q0-5 5-5h20q5 0 5 5v10" stroke-width="5" stroke="#ffb254"/>
+      <path d="M45 28v-5q0-4 5-4h20q5 0 5 4v5"/>
+      <rect x="24" y="30" width="74" height="52" rx="8" fill="#a84c2f"/>
+      <rect x="21" y="34" width="73" height="50" rx="6" fill="url(#glass)"/>
+      <path d="M21 41q0-7 7-7h59q7 0 7 7v14L63 64H51L21 55Z" fill="url(#glass)"/>
+      <path d="M27 41h60M28 74v4h57" opacity=".65"/>
+      <rect x="51" y="56" width="13" height="13" rx="3" fill="#ffab42" stroke="white"/>
+      <path d="M55 61h5" stroke="white" stroke-width="2"/>
+      </g>
+    </g>
+  </defs>
+  <ellipse cx="60" cy="98" rx="48" ry="12" stroke="#ff9645" stroke-dasharray="2 5" opacity=".8"/>
+  <ellipse cx="60" cy="98" rx="38" ry="9" stroke="#fff0bd" opacity=".9"/>
+  <ellipse cx="60" cy="98" rx="32" ry="8" fill="url(#glow)"/>
+  <path d="M60 100 15 40H105Z" fill="url(#glass)" opacity=".15"/>
+  <use href="#symbol" filter="url(#blur)" opacity=".85"/>
+  <use href="#symbol"/>
+  <path d="M15 45v6m-3-3h6M96 72v8m-4-4h8M84 12v6m-3-3h6" stroke="#fff0bd"/>
+</svg>

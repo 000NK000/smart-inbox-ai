@@ -3,12 +3,12 @@ import { useI18n } from '../i18n/index.js'
 
 const cardStyle = {
   maxWidth: '680px', margin: '28px auto', padding: '32px', borderRadius: '24px',
-  background: 'rgba(255,255,255,.9)', color: '#26344a', textAlign: 'center',
+  background: 'var(--space-panel)', color: 'var(--space-text)', textAlign: 'center',
   boxShadow: '0 14px 38px rgba(52,66,89,.08)', lineHeight: '1.7',
 }
 const buttonStyle = {
-  border: '1px solid #d5e1f3', borderRadius: '12px', padding: '10px 16px',
-  background: '#fff', color: '#2764bc', cursor: 'pointer', font: 'inherit',
+  border: '1px solid var(--space-line)', borderRadius: '12px', padding: '10px 16px',
+  background: 'var(--space-control)', color: 'var(--space-link)', cursor: 'pointer', font: 'inherit',
 }
 
 const LoadingPanel = defineComponent({
@@ -39,7 +39,7 @@ export function createAsyncPanel(loader, { delay = 200, timeout = 15000, reload 
             h('button', { type: 'button', style: buttonStyle, onClick: retry }, t('重试加载')),
             h('button', { type: 'button', style: buttonStyle, onClick: reload }, t('刷新页面并返回主菜单')),
           ]),
-          h('p', { style: { marginBottom: '0', color: '#738096', fontSize: '13px' } }, t('刷新会回到主菜单，尚未保存的输入将丢失。')),
+          h('p', { style: { marginBottom: '0', color: 'var(--space-muted)', fontSize: '13px' } }, t('刷新会回到主菜单，尚未保存的输入将丢失。')),
         ]),
       })
       function retry() {

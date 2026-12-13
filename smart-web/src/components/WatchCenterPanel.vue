@@ -96,32 +96,32 @@ watch(() => props.tvShows, value => { if (value.length && !value.some(item => it
 </script>
 
 <style scoped>
-.center-tabs{display:flex;gap:5px;width:fit-content;padding:5px;margin:0 0 28px;border:1px solid white;border-radius:17px;background:#ffffff80;box-shadow:0 6px 20px #23365408}
-.center-tabs button{border:0;background:transparent;color:#8290a5;border-radius:12px;padding:12px 22px;font-weight:800;cursor:pointer}.center-tabs button.active{background:#fff;color:#cb415c;box-shadow:0 3px 12px #23365410}.center-tabs small{margin-left:6px;font-weight:600}.center-tabs button:focus-visible{outline:2px solid #397ef0;outline-offset:3px}
+.center-tabs{display:flex;gap:5px;width:fit-content;padding:5px;margin:0 0 28px;border:1px solid var(--space-line);border-radius:17px;background:var(--space-panel);box-shadow:0 6px 20px #01071640}
+.center-tabs button{border:0;background:transparent;color:var(--space-muted);border-radius:12px;padding:12px 22px;font-weight:800;cursor:pointer}.center-tabs button.active{background:var(--space-selected);color:var(--space-red);box-shadow:0 3px 12px #01071640}.center-tabs small{margin-left:6px;font-weight:600}.center-tabs button:focus-visible{outline:2px solid var(--space-link);outline-offset:3px}
 
 .watch-center { width: min(1280px,100%); margin: 0 auto; }
 .watch-intro { display: flex; align-items: flex-end; justify-content: space-between; gap: 22px; margin-bottom: 24px; }
-.watch-intro span { color: #8490a4; font-size: 10px; font-weight: 900; letter-spacing: .16em; }
+.watch-intro span { color: var(--space-muted); font-size: 10px; font-weight: 900; letter-spacing: .16em; }
 .watch-intro h2 { margin: 5px 0 4px; font-size: clamp(28px,4vw,42px); letter-spacing: -.05em; }
-.watch-intro p { margin: 0; color: #748096; font-size: 13px; }
-.watch-intro button { border: 0; border-radius: 13px; padding: 11px 17px; color: #fff; font-weight: 850; background: linear-gradient(145deg,#f15a68,#c93049); }
+.watch-intro p { margin: 0; color: var(--space-muted); font-size: 13px; }
+.watch-intro button { border: 0; border-radius: 13px; padding: 11px 17px; color: var(--space-text); font-weight: 850; background: linear-gradient(145deg,#f15a68,#c93049); }
 .watch-columns { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 22px; align-items: start; }
 .ranking-column { position: relative; min-width: 0; }
-.source-tabs { position: relative; z-index: 2; display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 5px; margin: 0 17px -18px; padding: 5px; border: 1px solid rgba(255,255,255,.9); border-radius: 16px; background: rgba(237,241,247,.94); box-shadow: 0 8px 24px rgba(48,63,88,.12); }
-.source-tabs button { display: flex; align-items: center; justify-content: center; gap: 7px; min-width: 0; border: 0; border-radius: 11px; padding: 9px 7px; color: #758196; font-size: 11px; font-weight: 850; background: transparent; }
-.source-tabs button.active { color: #fff; background: linear-gradient(145deg,#f05b68,#ca354c); box-shadow: 0 6px 16px rgba(201,53,76,.22); }
-.source-tabs small { display: grid; min-width: 18px; height: 18px; place-items: center; border-radius: 999px; font-size: 8px; background: rgba(112,125,147,.12); }
-.source-tabs button.active small { background: rgba(255,255,255,.2); }
-.dark-tabs { border-color: rgba(255,255,255,.13); background: rgba(34,48,72,.96); }
-.dark-tabs button { color: #aab9d0; }
-.dark-tabs button.active { background: linear-gradient(145deg,#669eff,#3267c9); box-shadow: 0 6px 16px rgba(47,99,190,.3); }
+.source-tabs { position: relative; z-index: 2; display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 5px; margin: 0 17px -18px; padding: 5px; border: 1px solid var(--space-line); border-radius: 16px; background: var(--space-soft); box-shadow: 0 8px 24px #01071640; }
+.source-tabs button { display: flex; align-items: center; justify-content: center; gap: 7px; min-width: 0; border: 0; border-radius: 11px; padding: 9px 7px; color: var(--space-muted); font-size: 11px; font-weight: 850; background: transparent; }
+.source-tabs button.active { color: var(--space-text); background: linear-gradient(145deg,#f05b68,#ca354c); box-shadow: 0 6px 16px #01071640; }
+.source-tabs small { display: grid; min-width: 18px; height: 18px; place-items: center; border-radius: 999px; font-size: 8px; background: var(--space-soft); }
+.source-tabs button.active small { background: #71b6ee1a; }
+.dark-tabs { border-color: var(--space-line); background: rgba(34,48,72,.96); }
+.dark-tabs button { color: var(--space-muted); }
+.dark-tabs button.active { background: linear-gradient(145deg,#669eff,#3267c9); box-shadow: 0 6px 16px #01071640; }
 .ranking-column :deep(.ranking-section) { padding-top: 40px; }
-.source-status { display: flex; flex-wrap: wrap; gap: 9px 18px; margin: 18px 4px 0; color: #788499; font-size: 10px; }
+.source-status { display: flex; flex-wrap: wrap; gap: 9px 18px; margin: 18px 4px 0; color: var(--space-muted); font-size: 10px; }
 .source-status span { display: flex; align-items: center; gap: 6px; }
-.source-status i { width: 7px; height: 7px; border-radius: 50%; background: #21b46b; box-shadow: 0 0 0 3px rgba(33,180,107,.12); }
-.source-status .unavailable i { background: #d58b32; box-shadow: 0 0 0 3px rgba(213,139,50,.12); }
-.loading-state { display: grid; min-height: 480px; place-items: center; align-content: center; gap: 12px; color: #758196; }
-.loading-state span { width: 34px; height: 34px; border: 3px solid #d9e5f7; border-top-color: #3478e5; border-radius: 50%; animation: spin 1s linear infinite; }
+.source-status i { width: 7px; height: 7px; border-radius: 50%; background: #21b46b; box-shadow: 0 0 0 3px #01071640; }
+.source-status .unavailable i { background: #d58b32; box-shadow: 0 0 0 3px #01071640; }
+.loading-state { display: grid; min-height: 480px; place-items: center; align-content: center; gap: 12px; color: var(--space-muted); }
+.loading-state span { width: 34px; height: 34px; border: 3px solid var(--space-line); border-top-color: #3478e5; border-radius: 50%; animation: spin 1s linear infinite; }
 @keyframes spin { to { transform: rotate(360deg); } }
 @media (max-width: 920px) { .watch-columns { grid-template-columns: 1fr; } }
 @media (max-width: 620px) { .watch-intro { align-items: stretch; flex-direction: column; } .watch-intro button { align-self: flex-start; } }

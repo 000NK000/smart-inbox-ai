@@ -1,0 +1,72 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 540 300" fill="none">
+  <defs>
+    <radialGradient id="sky">
+      <stop stop-color="#4363ff" stop-opacity=".66"/><stop offset=".56" stop-color="#276aff" stop-opacity=".2"/><stop offset="1" stop-color="#3b50e7" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="surface" cx=".27" cy=".08" r=".89">
+      <stop stop-color="#d1fcff"/><stop offset=".09" stop-color="#68d9ff"/>
+      <stop offset=".25" stop-color="#4584fc"/><stop offset=".42" stop-color="#2b46be"/>
+      <stop offset=".63" stop-color="#1a216d"/><stop offset=".89" stop-color="#0d113c"/><stop offset="1" stop-color="#17134f"/>
+    </radialGradient>
+    <linearGradient id="limb" x1=".3" y1="0" x2=".65" y2="1">
+      <stop stop-color="#fff"/><stop offset=".18" stop-color="#8fdcff"/><stop offset=".52" stop-color="#3956f5"/><stop offset="1" stop-color="#ad71ff"/>
+    </linearGradient>
+    <radialGradient id="rim">
+      <stop offset=".86" stop-color="#5b65fd" stop-opacity="0"/><stop offset=".98" stop-color="#657fff" stop-opacity=".26"/><stop offset="1" stop-color="#bcdeff" stop-opacity=".78"/>
+    </radialGradient>
+    <linearGradient id="ice">
+      <stop stop-color="#70ecff" stop-opacity=".34"/><stop offset=".13" stop-color="#a7f4ff"/><stop offset=".36" stop-color="#618dff"/>
+      <stop offset=".61" stop-color="#6965ff"/><stop offset=".9" stop-color="#d18eff"/><stop offset="1" stop-color="#8daeff" stop-opacity=".38"/>
+    </linearGradient>
+    <radialGradient id="flare">
+      <stop stop-color="white"/><stop offset=".09" stop-color="#dcffff"/><stop offset=".22" stop-color="#7aefff" stop-opacity=".87"/><stop offset="1" stop-color="#1962ff" stop-opacity="0"/>
+    </radialGradient>
+    <clipPath id="disk"><circle r="97"/></clipPath>
+    <filter id="bloom" x="-50%" y="-80%" width="200%" height="260%"><feGaussianBlur stdDeviation="5"/></filter>
+    <filter id="gas" x="-10%" y="-10%" width="120%" height="120%" color-interpolation-filters="sRGB">
+      <feTurbulence type="fractalNoise" baseFrequency=".022 .24" numOctaves="3" seed="15"/>
+      <feColorMatrix values="0 0 0 0 .5  0 0 0 0 .8  0 0 0 0 1  0 0 0 1.5 -.65"/>
+    </filter>
+    <g id="rings" stroke="url(#ice)">
+      <ellipse rx="198" ry="34" stroke-width="18" opacity=".15"/>
+      <ellipse rx="191" ry="32" stroke-width="7" opacity=".42"/>
+      <ellipse rx="186" ry="31" opacity=".9"/>
+      <ellipse rx="197" ry="33.3" stroke-width="2.5" opacity=".8"/>
+      <ellipse rx="205" ry="35" stroke-width="1.4"/>
+      <ellipse rx="210" ry="36" stroke-width=".6" opacity=".6"/>
+      <ellipse rx="175" ry="29" stroke-width="4" opacity=".35"/>
+      <ellipse rx="159" ry="26" stroke-width=".8"/>
+      <ellipse rx="137" ry="23" opacity=".45"/>
+    </g>
+    <clipPath id="front"><path d="M-225 0H225V65H-225Z"/></clipPath>
+  </defs>
+  <ellipse cx="263" cy="144" rx="235" ry="150" fill="url(#sky)"/>
+  <g transform="translate(270 151) rotate(-19)">
+    <ellipse rx="258" ry="67" stroke="#658df6" opacity=".32" stroke-width=".8"/>
+    <ellipse rx="244" ry="60" stroke="#68bdfc" stroke-dasharray="2 7" opacity=".6"/>
+    <circle cx="228" cy="-31.4" r="3.3" fill="#98ccff"/>
+    <circle cx="-216" cy="36.6" r="3.3" fill="#5aeaff"/>
+    <circle cx="-216" cy="36.6" r="8" stroke="#76cfff" stroke-opacity=".55"/>
+    <use href="#rings"/>
+    <circle r="97" stroke="url(#limb)" stroke-width="6" filter="url(#bloom)" opacity=".7"/>
+    <circle r="97" fill="url(#surface)" stroke="url(#limb)" stroke-width="1.6"/>
+    <g clip-path="url(#disk)">
+      <path d="M-110 -83Q0 -34 110 -79L110 -67Q10 -24 -110 -74Z M-108 -46Q0 4 102 -43L105 -38Q0 15 -110 -39Z M-110 -25Q0 25 110 -25V-11Q0 44 -110 -8Z" fill="#90baff" opacity=".13"/>
+      <path d="M-97 -39Q0 6 98 -40M-98 -67Q0 -19 92 -64M-89 -81Q0 -43 81 -79M-108 -13Q0 37 106 -14" stroke="#a0e3ff" opacity=".27"/>
+      <path d="M-118 -120H118V120H-118Z" filter="url(#gas)" opacity=".32" transform="rotate(4)"/>
+      <circle r="97" fill="url(#rim)"/>
+      <path d="M-103 32Q0 65 100 32" stroke="#080e37" stroke-width="13" opacity=".65"/>
+    </g>
+    <g clip-path="url(#front)">
+      <use href="#rings" filter="url(#bloom)"/>
+      <use href="#rings"/>
+    </g>
+  </g>
+  <g transform="translate(205 79)">
+    <circle r="42" fill="url(#flare)"/><ellipse rx="94" ry="2" fill="url(#flare)" opacity=".85"/>
+    <ellipse ry="26" rx="1.4" fill="url(#flare)"/>
+  </g>
+  <circle cx="356" cy="191" r="14" fill="url(#flare)"/>
+  <circle cx="134" cy="99" r="9" fill="url(#surface)" stroke="#577acb" stroke-width=".65"/>
+  <circle cx="389" cy="209" r="14" fill="url(#surface)" stroke="#787be2" stroke-width=".7"/>
+</svg>

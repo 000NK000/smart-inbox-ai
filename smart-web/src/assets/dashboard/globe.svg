@@ -1,0 +1,28 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120" fill="none">
+  <defs>
+    <linearGradient id="glass" x1="0" y1="0" x2=".4" y2="1">
+      <stop stop-color="#ffdaef"/><stop offset=".4" stop-color="#fc589d"/><stop offset="1" stop-color="#632792"/>
+    </linearGradient>
+    <radialGradient id="glow">
+      <stop stop-color="white"/><stop offset=".3" stop-color="#ffdaef" stop-opacity=".8"/>
+      <stop offset="1" stop-color="#fc589d" stop-opacity="0"/>
+    </radialGradient>
+    <filter id="blur" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="3"/></filter>
+    <g id="symbol" stroke="#ffdaef" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round">
+      <g transform="rotate(18 60 50)">
+      <circle cx="60" cy="50" r="35" fill="url(#glass)"/>
+      <ellipse cx="60" cy="50" rx="17" ry="35"/><ellipse cx="60" cy="50" rx="35" ry="12"/>
+      <path d="M60 15v70M25 50h70M34 27q26 12 52 0M34 73q26-12 52 0"/>
+      </g>
+      <path d="M26 53C-18 102 122 55 106 29q-3-4-15-1" stroke="white" stroke-width="2.4"/>
+      <circle cx="92" cy="52" r="4" fill="white"/>
+    </g>
+  </defs>
+  <ellipse cx="60" cy="98" rx="48" ry="12" stroke="#fc589d" stroke-dasharray="2 5" opacity=".8"/>
+  <ellipse cx="60" cy="98" rx="38" ry="9" stroke="#ffdaef" opacity=".9"/>
+  <ellipse cx="60" cy="98" rx="32" ry="8" fill="url(#glow)"/>
+  <path d="M60 100 15 40H105Z" fill="url(#glass)" opacity=".15"/>
+  <use href="#symbol" filter="url(#blur)" opacity=".85"/>
+  <use href="#symbol"/>
+  <path d="M15 45v6m-3-3h6M96 72v8m-4-4h8M84 12v6m-3-3h6" stroke="#ffdaef"/>
+</svg>

@@ -28,9 +28,19 @@ The separate demo configuration has no backend API proxy or runtime-control plug
 
 The screenshots use the **English interface and synthetic demonstration data**. Names, messages, applications, and tasks shown here are examples, not a real inbox or personal records.
 
-### One workspace for the day
+### Eight shortcuts on one dashboard
 
-Navigate between mail, tasks, calendar, job applications, focus sessions, coding practice, news, and watchlists.
+The desktop home screen uses **four equal-width cards per row** with a consistent height and spacing. At 820 CSS pixels or narrower the same cards reflow into two columns. The star field, dark panels and colored accents continue into the mail, calendar, task and job views.
+
+| Row | First | Second | Third | Fourth |
+| --- | --- | --- | --- | --- |
+| Top | Mail center | Local weather | Tasks | Calendar & courses |
+| Bottom | Job applications | Stock center | Trends & news | Watch center |
+
+- Open **Starred** or **Snoozed** directly from the mail card. The weather card shows the hourly temperature trend and peak rain probability when available.
+- Check due and overdue counts on the task card. Add new items in **Tasks**. The separate quick-entry bar has been removed.
+- Use the **Today** and **U.S. media trends** shortcuts beside the clock in this public build. The separate personal and news briefing services are outside this release.
+- Open **More** below the grid for focus tracking and coding practice. Desktop users also have phone pairing, credentials and backups there. The language switch stays in the footer.
 
 ![English dashboard with synthetic demonstration data](docs/images/dashboard-en.jpg)
 

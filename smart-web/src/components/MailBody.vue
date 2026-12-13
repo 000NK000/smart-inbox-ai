@@ -21,11 +21,11 @@ const compact = ref(true)
 const rendered = computed(() => renderMailBody(props.html, props.text || t('暂无可显示的正文。'), compact.value))
 </script>
 <style scoped>
-.mail-body-view{margin:0 30px 30px;padding:16px;border:1px solid #e3e8ef;border-radius:18px;background:white}
+.mail-body-view{margin:0 30px 30px;padding:16px;border:1px solid var(--space-line);border-radius:18px;background:var(--space-panel)}
 .body-toolbar{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:12px}
-.body-toolbar strong{font-size:14px;color:#355d92}.body-modes{display:flex;gap:4px;border-radius:12px;background:#f0f4f9;padding:4px}
-button{border:0;background:transparent;color:#65758c;padding:8px 12px;border-radius:9px;cursor:pointer;font-weight:600}
-button.active{background:white;color:#246bde;box-shadow:0 2px 8px #152e5910}small{display:block;color:#8390a2;margin-bottom:10px}
+.body-toolbar strong{font-size:14px;color:var(--space-link)}.body-modes{display:flex;gap:4px;border-radius:12px;background:var(--space-raised);padding:4px}
+button{border:0;background:transparent;color:var(--space-muted);padding:8px 12px;border-radius:9px;cursor:pointer;font-weight:600}
+button.active{background:var(--space-selected);color:var(--space-link);box-shadow:0 2px 8px #01071640}small{display:block;color:var(--space-muted);margin-bottom:10px}
 iframe{width:100%;height:540px;border:0;background:white;border-radius:10px}
 @media(max-width:640px){.mail-body-view{margin:0 12px 16px;padding:8px}iframe{height:460px}}
 </style>

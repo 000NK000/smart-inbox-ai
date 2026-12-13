@@ -1,0 +1,28 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120" fill="none">
+  <defs>
+    <linearGradient id="glass" x1="0" y1="0" x2=".4" y2="1">
+      <stop stop-color="#adffea"/><stop offset=".4" stop-color="#13e1ab"/><stop offset="1" stop-color="#0a517a"/>
+    </linearGradient>
+    <radialGradient id="glow">
+      <stop stop-color="white"/><stop offset=".3" stop-color="#adffea" stop-opacity=".8"/>
+      <stop offset="1" stop-color="#13e1ab" stop-opacity="0"/>
+    </radialGradient>
+    <filter id="blur" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="3"/></filter>
+    <g id="symbol" stroke="#adffea" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round">
+      <g transform="skewY(-10) translate(0 10)">
+      <rect x="22" y="53" width="13" height="26" rx="2" fill="url(#glass)"/>
+      <rect x="42" y="39" width="13" height="40" rx="2" fill="url(#glass)"/>
+      <rect x="62" y="49" width="13" height="30" rx="2" fill="url(#glass)"/>
+      <rect x="82" y="23" width="13" height="56" rx="2" fill="url(#glass)"/>
+      <path d="m17 46 29-26 21 14L97 7M82 7h15v15" stroke="white" stroke-width="3.5"/>
+      </g>
+    </g>
+  </defs>
+  <ellipse cx="60" cy="98" rx="48" ry="12" stroke="#13e1ab" stroke-dasharray="2 5" opacity=".8"/>
+  <ellipse cx="60" cy="98" rx="38" ry="9" stroke="#adffea" opacity=".9"/>
+  <ellipse cx="60" cy="98" rx="32" ry="8" fill="url(#glow)"/>
+  <path d="M60 100 15 40H105Z" fill="url(#glass)" opacity=".15"/>
+  <use href="#symbol" filter="url(#blur)" opacity=".85"/>
+  <use href="#symbol"/>
+  <path d="M15 45v6m-3-3h6M96 72v8m-4-4h8M84 12v6m-3-3h6" stroke="#adffea"/>
+</svg>

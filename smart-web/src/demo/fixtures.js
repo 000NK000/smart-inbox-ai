@@ -31,13 +31,13 @@ export function createDemoAdapter(fixtures = createFixtures()) {
     const method = (config.method || 'get').toLowerCase()
     let data
     const params = config.params || {}
-    const visible = fixtures.mails.filter(m => !m.inboxRead && (params.source == null || m.source === params.source) && (params.view !== 'STARRED' || m.starred) && (!params.q || (m.subject + m.content).toLowerCase().includes(params.q.toLowerCase())))
+    const visible = fixtures.mails.filter(m => params.view !== 'SNOOZED' && !m.inboxRead && (params.source == null || m.source === params.source) && (params.view !== 'STARRED' || m.starred) && (!params.q || (m.subject + m.content).toLowerCase().includes(params.q.toLowerCase())))
     if (path === '/api/mails/revision') data = { totalElements: visible.length, version: 'demo-1' }
     else if (path === '/api/mails/summaries') data = { content: visible, totalElements: visible.length }
     else if (/^\/api\/mails\/\d+$/.test(path)) data = fixtures.mails.find(m => String(m.id) === path.split('/').at(-1))
     else if (path === '/api/tasks/summary') data = { version: 'demo-1', total: 2, open: 2, completed: 0, dueToday: 1, overdue: 0, upcoming: 1, noDeadline: 0 }
     else if (path === '/api/tasks' && method === 'get') data = fixtures.tasks
-    else if (path === '/api/dashboard/preferences') data = { remindersEnabled: 'false', weatherLocation: 'waterloo' }
+    else if (path === '/api/dashboard/preferences') data = { remindersEnabled: 'false', weatherLocation: 'toronto' }
     else if (path === '/api/dashboard/weather') data = fixtures.weather
     else if (['/api/outlook/status', '/api/outlook/refresh'].includes(path)) data = { connected: true, configured: true, sync: { syncing: false, lastSuccess: fixtures.now } }
     else if (path === '/api/job-applications/analysis') data = status

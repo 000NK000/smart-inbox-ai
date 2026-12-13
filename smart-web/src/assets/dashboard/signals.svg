@@ -1,0 +1,57 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 210" fill="none">
+  <defs>
+    <linearGradient id="glass" x2=".8" y2="1">
+      <stop stop-color="#73eeff"/><stop offset=".32" stop-color="#207cfc"/><stop offset=".75" stop-color="#0c45c0"/><stop offset="1" stop-color="#4d80ff"/>
+    </linearGradient>
+    <linearGradient id="rim" x2=".85" y2="1">
+      <stop stop-color="#fff"/><stop offset=".46" stop-color="#7fe9ff"/><stop offset=".82" stop-color="#498eff"/><stop offset="1" stop-color="#8ad7ff"/>
+    </linearGradient>
+    <linearGradient id="inside" x2="0" y2="1">
+      <stop stop-color="#156bff" stop-opacity="0"/><stop offset="1" stop-color="#40dcff" stop-opacity=".45"/>
+    </linearGradient>
+    <radialGradient id="light">
+      <stop stop-color="#b1faff"/><stop offset=".25" stop-color="#43dfff" stop-opacity=".88"/><stop offset="1" stop-color="#187bff" stop-opacity="0"/>
+    </radialGradient>
+    <filter id="glow" x="-40%" y="-45%" width="180%" height="190%"><feGaussianBlur stdDeviation="4"/></filter>
+    <pattern id="ticks" width="4" height="4" patternUnits="userSpaceOnUse"><path d="M0 0h4" stroke="#acfcff" stroke-opacity=".35"/></pattern>
+  </defs>
+  <g id="base">
+  <g stroke="#509cff" stroke-width=".8">
+    <ellipse cx="100" cy="162" rx="94" ry="25" stroke-dasharray="4 6" opacity=".64"/>
+    <ellipse cx="100" cy="162" rx="83" ry="21" opacity=".55"/>
+    <path d="M18 162a82 21 0 0 0 46 19M136 143a82 21 0 0 1 46 19" stroke="#8feaff" stroke-width="2"/>
+    <ellipse cx="100" cy="160" rx="63" ry="16" fill="#0b277c" fill-opacity=".52"/>
+    <ellipse cx="100" cy="160" rx="55" ry="13" stroke="#8ceaff"/>
+    <ellipse cx="100" cy="160" rx="48" ry="10" stroke-dasharray="2 4"/>
+  </g>
+  <path d="M52 161 17 52h166l-35 109q-47 17-96 0Z" fill="url(#inside)"/>
+  <ellipse cx="100" cy="158" rx="72" ry="18" fill="url(#light)"/>
+  <g fill="#81e9ff">
+    <path d="M17 68h4v4h-4zM158 26h3v3h-3zM178 107h2v2h-2zM44 46h3v3h-3zM31 137h4v4h-4z"/>
+    <path d="M25 119v-10M169 56V40M161 127v9M62 149v-11M144 142v-19" stroke="#83d4ff"/>
+  </g>
+  </g>
+  <use href="#base" x="200"/>
+  <g stroke="url(#rim)" stroke-width="1.4" stroke-linejoin="round" stroke-linecap="round" transform="translate(99 88) rotate(-10) skewY(-3)">
+    <path d="M-58 -20 0 -58 58 -20V45H-58Z" fill="#308bff" stroke="#39cfff" stroke-width="5" filter="url(#glow)"/>
+    <path d="M-58 -20 0 -58 58 -20V45H-58Z" fill="url(#glass)"/>
+    <rect x="-44" y="-47" width="88" height="76" rx="5" fill="url(#glass)" stroke-width="2"/>
+    <rect x="-44" y="-47" width="88" height="76" rx="5" fill="url(#ticks)" stroke="none"/>
+    <path d="M-30 -32H11M-30 -22H30M-30 -12H20" stroke="#c9f9ff" stroke-width="3"/>
+    <path d="M-58 -20 0 19 58 -20V40Q58 45 53 45H-53Q-58 45-58 40Z" fill="url(#glass)" stroke-width="2"/>
+    <path d="M-56 43 -7 9Q0 4 7 9L56 43Q54 45 50 45H-50Z" fill="url(#glass)" stroke-width="1.8"/>
+    <path d="M-56 -18 -11 11M12 11 57 -18" stroke="white" stroke-width="2.5"/>
+  </g>
+  <g transform="translate(200 0)">  <g stroke="url(#rim)" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" transform="translate(100 80) rotate(10) skewY(-4)">
+    <rect x="-44" y="-55" width="88" height="114" rx="13" fill="#307dff" filter="url(#glow)"/>
+    <rect x="-39" y="-54" width="87" height="114" rx="11" fill="#133686"/>
+    <rect x="-45" y="-56" width="87" height="114" rx="11" fill="url(#glass)"/>
+    <rect x="-37" y="-47" width="71" height="95" rx="7" fill="#102f9b" fill-opacity=".4"/>
+    <rect x="-37" y="-47" width="71" height="95" rx="7" fill="url(#ticks)" stroke="none"/>
+    <rect x="-21" y="-61" width="39" height="18" rx="6" fill="url(#glass)"/>
+    <path d="m-26 -22 4 4 8-10 M-5 -22H23 M-26 -1l4 4 8-10 M-5 -1H19 M-26 20h16" stroke="#c4f6ff" stroke-width="3.5"/>
+    <circle cx="32" cy="35" r="26" fill="url(#glass)"/>
+    <path d="m20 35 9 9 15-19" stroke="white" stroke-width="5.5"/>
+  </g>
+  </g>
+</svg>

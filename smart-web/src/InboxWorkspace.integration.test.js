@@ -229,6 +229,29 @@ test('home loads lightweight counts/weather without full news/watch lists or wea
   } finally { context.cleanup() }
 })
 
+test('dashboard has eight destinations, a separate More dialog and direct mail filters', async () => {
+  const context = await mountWorkspace()
+  try {
+    const cards = document.querySelectorAll('.widget-grid > .widget')
+    const expected = ['mail-overview', 'weather-widget', 'task-card', 'calendar-entry',
+      'career-entry', 'stocks-entry', 'hotspot-widget', 'watch-widget']
+    assert.equal(cards.length, expected.length)
+    expected.forEach((name, index) => assert.ok(cards[index].classList.contains(name), name))
+    const trigger = document.querySelector('.dashboard-controls .hub-button')
+    const dialog = document.querySelector('dialog.more-menu')
+    assert.equal(trigger.getAttribute('aria-controls'), dialog.id)
+    assert.ok(dialog.querySelector('.operations-entry'))
+    for (const [index, view] of ['STARRED', 'SNOOZED'].entries()) {
+      document.querySelectorAll('.mail-overview .card-actions button')[index].click()
+      await tick()
+      const request = context.calls.findLast(call => call.url === '/api/mails/summaries')
+      assert.equal(request.config.params.view, view)
+      document.querySelector('.home-button').click()
+      await tick()
+    }
+  } finally { context.cleanup() }
+})
+
 test('home keeps the mail center and a single credentials shortcut without the retired video workspace', async () => {
   const context = await mountWorkspace()
   try {
