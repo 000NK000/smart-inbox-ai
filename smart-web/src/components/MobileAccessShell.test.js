@@ -64,6 +64,7 @@ async function mountRuntime(options = {}) {
     './InboxWorkspace.vue': options.workspace || draft.component,
     './components/StandbySwitch.vue': { emits: ['toggle'], setup: (_props, { emit }) => () => Vue.h('button', { class: 'test-standby-toggle', onClick: () => emit('toggle') }, 'standby') },
     './components/DesktopExitButton.vue': { render: () => Vue.h('button', { class: 'test-desktop-exit' }, 'exit') },
+    './components/StockMonitorNotice.vue': { render: () => Vue.h('aside', { class: 'test-stock-monitor' }) },
     './utils/mobileAccess.js': { ...mobileAccess, readJson }
   }, 'runtime, requesting, error, workspaceStarted, polling, status, poll, change, toggle, recover, refreshMobile')
   return { ...await mount(component, { props: { mobile: options.mobile !== false, paused: false } }), calls, lifecycle: draft.lifecycle }
@@ -75,6 +76,19 @@ function hiddenOrInert(element) {
   }
   return false
 }
+
+test('global stock notices unmount while runtime is inactive or mobile access is paused', async () => {
+  const app = await mountRuntime()
+  try {
+    assert.ok(document.querySelector('.test-stock-monitor'))
+    app.props.paused = true; await tick()
+    assert.equal(document.querySelector('.test-stock-monitor'), null)
+    app.props.paused = false; await tick()
+    assert.ok(document.querySelector('.test-stock-monitor'))
+    app.vm.runtime = { mode: 'standby' }; await tick()
+    assert.equal(document.querySelector('.test-stock-monitor'), null)
+  } finally { app.cleanup() }
+})
 
 test('anonymous mobile context never mounts protected content and pairing must verify the new context', async () => {
   let authenticated = false

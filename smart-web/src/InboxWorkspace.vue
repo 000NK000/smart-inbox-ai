@@ -2,20 +2,17 @@
   <div v-if="mobile && page === 'home'" class="mobile-online" role="status"><span aria-hidden="true"></span>{{ t('已连接你的电脑') }}</div>
   <MainDashboard
     v-if="page === 'home'"
-    ref="workspaceRoot"
+    :paused="paused"
     :weather="weatherView"
     :mobile="mobile"
-    :paused="paused"
-    :mail-error="mailError"
     :mail-count="mailCount"
-    :task-error="!!taskError"
+    :mail-error="mailError"
     :clock="clock"
     :date-label="dateLabel"
-    :today-summary="taskSummary"
     @navigate="navigate"
   ><template #standby><slot name="standby" /></template></MainDashboard>
 
-  <div v-else ref="workspaceRoot" class="workspace-shell" :data-page="page">
+  <div v-else class="workspace-shell" :data-page="page">
     <header class="workspace-header">
       <button class="home-button" type="button" :aria-label="t('主菜单')" :title="t('主菜单')" @click="navigate('home')"><span class="home-button-icon" aria-hidden="true">‹</span><span class="home-button-label">{{ t("主菜单") }}</span></button>
       <div class="page-identity"><span>{{ pageEyebrow }}</span><strong>{{ pageTitle }}</strong></div>
@@ -35,14 +32,17 @@
           </div>
           <div v-if="mailView !== 'PLAN'" class="mail-actions">
             <el-switch v-model="blockAd" :active-text="t('屏蔽广告')" :inactive-text="t('显示广告')" />
+            <button v-if="mailView === 'INBOX'" type="button" class="clear-inbox" :disabled="bulkBusy || mailLoading || !mailTotal" @click="clearInbox">
+              {{ bulkBusy ? t('处理中…') : t('全部已读并移出') }} · {{ t(channelLabel) }}
+            </button>
             <button class="refresh-button" type="button" :disabled="mailLoading || outlookSyncing" @click="refreshMailbox">{{ mailLoading || outlookSyncing ? t('刷新中…') : t('刷新邮件') }}</button>
           </div>
         </div>
 
         <div v-if="page === 'mail' && mailView !== 'PLAN'" class="mail-search">
           <form @submit.prevent="fetchSummaries()"><input v-model="searchText" maxlength="200" :placeholder="t('搜索主题、发件人或正文')" :aria-label="t('搜索邮件')" /><button type="submit">{{ t("搜索") }}</button><button v-if="searchText" type="button" @click="searchText='';fetchSummaries()">{{ t("清除") }}</button></form>
-          <select v-model="searchHours" :aria-label="t('邮件时间范围')"><option :value="120">{{ t("最近 5 天") }}</option><option :value="72">{{ t("最近 3 天") }}</option><option :value="24">{{ t("最近 24 小时") }}</option></select>
-          <label><input v-model="searchStarred" type="checkbox" />{{ t("仅星标") }}</label>
+          <select v-model="searchHours" @change="fetchSummaries()" :aria-label="t('邮件时间范围')"><option :value="120">{{ t("最近 5 天") }}</option><option :value="72">{{ t("最近 3 天") }}</option><option :value="24">{{ t("最近 24 小时") }}</option></select>
+          <label><input v-model="searchStarred" @change="fetchSummaries()" type="checkbox" />{{ t("仅星标") }}</label>
           <button type="button" :disabled="reminderSettingBusy" @click="enableNotifications">{{ remindersEnabled ? t('关闭邮件提醒') : t('启用邮件提醒') }}</button>
         </div>
         <MailTaskPlan v-if="page === 'mail' && mailView === 'PLAN'" :key="mailPlanRevision" @open-mail="openMailDetail" />
@@ -55,10 +55,12 @@
         <div v-if="page === 'mail'" class="mail-sync-status" role="status">
           <span v-if="mailView === 'INBOX'">{{ t("最近 120 小时 · 包含原邮箱已读邮件 · 仅在此处标为已读后移出") }}</span>
           <span v-if="mobile">{{ t('邮件采集在电脑运行；刷新只重新读取电脑已同步的内容。') }}</span>
-          <span v-else>{{ outlookSyncing || outlookStatus.sync?.syncing ? t('正在检查 Outlook 新邮件…') : outlookStatus.connected ? t('Outlook 已连接 · 每分钟自动检查') : t('Outlook 等待连接，将自动重试') }}</span>
-          <span v-if="outlookStatus.sync?.lastSuccess">{{ t("最近成功同步：") }}{{ formatTime(outlookStatus.sync.lastSuccess) }}</span>
+          <template v-else>
+            <span v-for="row in visibleSources" :key="row.source">{{ t(mailChannels.find(c => c.key === row.source)?.label || row.source) }} · {{ row.inFlight ? t('同步中…') : row.failureCode ? t('同步失败') : row.lastSuccess ? formatTime(row.lastSuccess) : t('等待同步') }}</span>
+          </template>
         </div>
         <div v-if="mailLoading" class="center-state"><el-icon class="is-loading"><Loading /></el-icon><span>{{ t("AI 正在整理邮件…") }}</span></div>
+        <div v-else-if="mailError || (!summaries.length && syncing)" class="center-state" role="status"><strong>{{ mailError ? t('邮件加载失败，请确认后端服务正在运行') : t('正在同步邮件，列表会自动更新') }}</strong></div>
         <div v-else-if="!summaries.length" class="center-state"><span class="empty-symbol">✉</span><strong>{{ t("暂时没有新内容") }}</strong><small>{{ t("点击刷新重新检查") }}</small></div>
         <div v-else class="mail-list">
           <article v-for="item in summaries" :key="item.id" class="mail-card" tabindex="0" @click="openMailDetail(item)" @keydown.enter="openMailDetail(item)">
@@ -86,16 +88,15 @@
 
       <TaskManager v-else-if="page === 'tasks'" @open-mail="openMailDetail" />
       <DailyNews v-else-if="page === 'news-brief'" :mobile="mobile" @navigate="navigate" />
-      <DailyBrief v-else-if="page === 'brief'" :now="now" @open-mail="openMailDetail" @navigate="navigate" />
+      <DailyBrief v-else-if="page === 'brief'" :now="now"
+        @open-mail="openMailDetail" @navigate="navigate" />
       <TodayDashboard v-else-if="page === 'today'" @open-mail="openMailDetail" @navigate="navigate" />
       <CalendarCenter v-else-if="page === 'calendar'" @open-mail="openMailDetail" @navigate="navigate" />
       <JobApplicationCenter v-else-if="page === 'applications'" @open-mail="openMailDetail" />
-      <FocusCenter v-else-if="page === 'focus'" />
-      <PracticeCenter v-else-if="page === 'practice'" />
       <StocksCenter v-else-if="page === 'stocks'" :mobile="mobile" />
       <MobileConnectionPanel v-else-if="!mobile && page === 'mobile-connection'" />
       <OperationsPanel v-else-if="!mobile && page === 'operations'" @restored="onRestored" />
-      <WeatherPanel v-else-if="page === 'weather'" :weather="weatherView" :locations="availableLocations" :location-key="locationKey" :analysis="rainAnalysis" :analysis-loading="rainAnalysisLoading" :locating="locating" @location-change="changeLocation" @request-location="detectLocation" />
+      <WeatherPanel v-else-if="page === 'weather'" :weather="weatherView" :locations="availableLocations" :location-key="locationKey" :analysis="rainAnalysis" :analysis-loading="rainAnalysisLoading" :locating="locating" @location-change="changeLocation" @request-location="detectLocation" @request-analysis="fetchRainAnalysis" @refresh="fetchWeather" />
       <SocialTrendsPanel v-else-if="page === 'social-trends'" :platforms="trendPlatforms" :loading="trendsLoading" @refresh="fetchTrends(true)" />
       <UsNewsPanel v-else-if="page === 'world-news'" :combined="worldNews" :sources="usNewsSources" :loading="usNewsLoading" @refresh="fetchUsNews(true)" />
       <HotspotCenterPanel v-else-if="page === 'hotspot-center'" :platforms="trendPlatforms" :world-news="worldNews" :loading="trendsLoading || usNewsLoading" @navigate="navigate" @refresh="refreshHotspotCenter" />
@@ -149,15 +150,14 @@
       </template>
     </section>
   </div>
-  <div v-if="focusShortcutNotice && page !== 'focus'" class="focus-shortcut-notice" :class="focusShortcutNotice.category?.toLowerCase()" role="status" aria-live="polite">{{ t(focusShortcutNotice.message, { category: t(focusShortcutNotice.category === 'EFFECTIVE' ? '有效时间' : '无效时间') }) }}</div>
 </template>
 
 <script setup>
 import { useI18n } from './i18n/index.js'
-const props = defineProps({ paused: Boolean, mobile: { type: Boolean, default: false } })
+const props = defineProps({ mobile: Boolean, paused: Boolean })
 const { t, dateLocale } = useI18n()
 import { ElSwitch, ElIcon } from 'element-plus'
-import { computed, onBeforeUnmount, onMounted, provide, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import axios from 'axios'
 import { ElMessage } from 'element-plus'
 import { Loading } from '@element-plus/icons-vue'
@@ -174,36 +174,16 @@ const MailBody = createAsyncPanel(() => import('./components/MailBody.vue'))
 const MailTaskPlan = createAsyncPanel(() => import('./components/MailTaskPlan.vue'))
 const CredentialManager = createAsyncPanel(() => import('./components/CredentialManager.vue'))
 const DailyBrief = createAsyncPanel(() => import('./components/DailyBrief.vue'))
-const DailyNews = createAsyncPanel(() => import('./components/DailyNews.vue'))
 const TodayDashboard = createAsyncPanel(() => import('./components/TodayDashboard.vue'))
 const CalendarCenter = createAsyncPanel(() => import('./components/CalendarCenter.vue'))
 const JobApplicationCenter = createAsyncPanel(() => import('./components/JobApplicationCenter.vue'))
-const FocusCenter = createAsyncPanel(() => import('./components/FocusCenter.vue'))
-const PracticeCenter = createAsyncPanel(() => import('./components/PracticeCenter.vue'))
+const DailyNews = createAsyncPanel(() => import('./components/DailyNews.vue'))
 const StocksCenter = createAsyncPanel(() => import('./components/StocksCenter.vue'))
 const MobileConnectionPanel = createAsyncPanel(() => import('./components/MobileConnectionPanel.vue'))
 const OperationsPanel = createAsyncPanel(() => import('./components/OperationsPanel.vue'))
-import { useTaskStore } from './stores/taskStore'
+import { refreshTasks } from './stores/taskStore'
 import { ElNotification, ElMessageBox } from 'element-plus'
 import { readPreview, savePreview } from './utils/previewCache'
-import { createFocusController, focusControllerKey } from './stores/focusController.js'
-import { installFocusShortcut } from './utils/focusShortcut.js'
-
-const focusController = createFocusController(axios, Intl.DateTimeFormat().resolvedOptions().timeZone || 'America/Toronto')
-provide(focusControllerKey, focusController)
-const workspaceRoot = ref(null), focusShortcutNotice = ref(null)
-let removeFocusShortcut, focusNoticeTimer
-function focusShortcutEnabled() {
-  const root = workspaceRoot.value?.$el || workspaceRoot.value
-  return !disposed && !!root && !root.closest?.('[inert]')
-}
-function showFocusShortcutNotice(result) {
-  clearTimeout(focusNoticeTimer)
-  if (result.status === 'ignored') { focusShortcutNotice.value = null; return }
-  focusShortcutNotice.value = { ...result, message: result.status === 'switched' ? '已切换为「{category}」' : result.message }
-  if (result.status) focusNoticeTimer = setTimeout(() => { focusShortcutNotice.value = null }, 5000)
-}
-
 const locations = [
   { key: 'waterloo', name: 'Waterloo · 滑铁卢', latitude: 43.4643, longitude: -80.5204 },
   { key: 'ithaca', name: 'Ithaca · 伊萨卡', latitude: 42.4406, longitude: -76.4966 },
@@ -231,8 +211,16 @@ const mailPlanRevision = ref(0)
 const mailLoading = ref(false)
 const summaries = ref([])
 const mailCount = ref(null)
-const mailError = ref(false)
 const mailTotal = ref(0)
+const bulkBusy = ref(false), mailError = ref(false), sources = ref([])
+const channelLabel = computed(() => mailChannels.find(c => c.key === mailChannel.value).label)
+const visibleSources = computed(() => sources.value.filter(row => mailChannel.value === 'ALL' || row.source === mailChannel.value))
+const syncing = computed(() => visibleSources.value.some(row => row.inFlight))
+async function loadSources() {
+  if (props.mobile || page.value !== 'mail' || mailView.value === 'PLAN') return
+  try { sources.value = (await axios.get('/api/outlook/sources', { timeout: 8000 })).data.channels || [] }
+  catch { sources.value = [] }
+}
 const currentMailPage = ref(0)
 const searchText = ref('')
 const searchHours = ref(120)
@@ -261,14 +249,19 @@ const usNewsSources = ref([])
 const usNewsLoading = ref(false)
 const watchData = ref({ movies: [], tvShows: [], sources: [], updatedAt: null })
 const watchLoading = ref(false)
-const { summary: taskSummary, error: taskError, refresh: refreshTasks } = useTaskStore({ items: false })
-const savedLocation = localStorage.getItem('smart-inbox.weather-location')
-const locationKey = ref(savedLocation && savedLocation !== 'ithaca' && savedLocation !== 'detected' ? savedLocation : 'waterloo')
+let savedLocation
+try { savedLocation = localStorage.getItem('smart-inbox.weather-location') } catch { /* Preferences can still load from the server. */ }
+function rememberCity(key) {
+  try { localStorage.setItem('smart-inbox.weather-location', key) } catch { /* The server still stores the city. */ }
+}
+const locationKey = ref(locations.some(item => item.key === savedLocation) ? savedLocation : 'toronto')
 const detectedLocation = ref(null)
 const locating = ref(false)
 const locationDetected = ref(false)
 const rawWeather = ref(null)
 const weatherLoading = ref(false)
+const weatherStale = ref(false)
+let lastWeatherAttempt = 0
 const rainAnalysis = ref(null)
 const rainAnalysisLoading = ref(false)
 const now = ref(new Date())
@@ -278,7 +271,6 @@ let rainRequestId = 0
 let disposed = false
 let reminderSettingsReady = false
 let mailPollTimer
-let mailboxOpeningSync = 0
 let mailRequestId = 0
 
 const clock = computed(() => new Intl.DateTimeFormat(dateLocale.value, { hour: '2-digit', minute: '2-digit', hour12: false }).format(now.value))
@@ -286,8 +278,8 @@ const dateLabel = computed(() => new Intl.DateTimeFormat(dateLocale.value, { mon
 const availableLocations = computed(() => detectedLocation.value ? [detectedLocation.value, ...locations] : locations)
 const activeLocation = computed(() => availableLocations.value.find(item => item.key === locationKey.value) || locations[0])
 
-const pageTitle = computed(() => ({ brief: t('每日简报'), 'news-brief': t('新闻简报'), 'mobile-connection': t('手机连接'), stocks: t('股票中心'), practice: t('刷题进度与熟练度'), focus: t('专注与每周复盘'), applications: t('求职与申请中心'), calendar: t('日历与课程中心'), today: t('今日安排'), operations: t('运行与备份'), mail: t('邮件'), tasks: t('任务管理'), weather: t('今日天气'), 'hotspot-center': t('热点中心'), 'social-trends': t('平台热榜'), 'world-news': t('美国媒体热榜'), 'watch-center': t('追剧中心'), credentials: t('密钥管理') }[page.value] || 'Smart Inbox'))
-const pageEyebrow = computed(() => ({ brief: 'DAILY BRIEF', 'news-brief': 'NEWS DIGEST', 'mobile-connection': 'PRIVATE MOBILE ACCESS', stocks: 'PORTFOLIO & RESEARCH', practice: 'JAVA · INTERVIEW PREP', focus: 'FOCUS & REVIEW', applications: 'CAREER PIPELINE', calendar: 'CALENDAR', today: 'TODAY', operations: 'SYSTEM', mail: 'INBOX', tasks: 'REMINDERS', weather: 'WEATHER', 'hotspot-center': 'TRENDS & NEWS', 'social-trends': 'SOCIAL TRENDS', 'world-news': 'U.S. MEDIA', 'watch-center': 'DOUBAN × IMDb × RT', credentials: 'LOCAL VAULT' }[page.value] || 'SMART INBOX'))
+const pageTitle = computed(() => ({ brief: t('每日简报'), 'mobile-connection': t('手机连接'), stocks: t('股票中心'), 'news-brief': t('新闻简报'), applications: t('求职与申请中心'), calendar: t('日历与课程中心'), today: t('今日安排'), operations: t('运行与备份'), mail: t('邮件'), tasks: t('任务管理'), weather: t('今日天气'), 'hotspot-center': t('热点中心'), 'social-trends': t('平台热榜'), 'world-news': t('美国媒体热榜'), 'watch-center': t('追剧中心'), credentials: t('密钥管理') }[page.value] || 'Smart Inbox'))
+const pageEyebrow = computed(() => ({ brief: 'DAILY BRIEF', 'mobile-connection': 'PRIVATE MOBILE ACCESS', stocks: 'PORTFOLIO & RESEARCH', 'news-brief': 'NEWS DIGEST', applications: 'CAREER PIPELINE', calendar: 'CALENDAR', today: 'TODAY', operations: 'SYSTEM', mail: 'INBOX', tasks: 'REMINDERS', weather: 'WEATHER', 'hotspot-center': 'TRENDS & NEWS', 'social-trends': 'SOCIAL TRENDS', 'world-news': 'U.S. MEDIA', 'watch-center': 'DOUBAN × IMDb × RT', credentials: 'LOCAL VAULT' }[page.value] || 'SMART INBOX'))
 const outlookStatusMessage = computed(() => {
   const state = outlookStatus.value.sync?.failureCode || outlookStatus.value.desktopState
   if (state === 'offline') return t('经典 Outlook 处于离线模式，请恢复网络并关闭脱机工作。')
@@ -302,23 +294,37 @@ const outlookStatusMessage = computed(() => {
   return t('尚未配置可用的 Microsoft 连接。')
 })
 
+function forecastTime(data) {
+  const stamp = String(data.current.time || data.hourly.time?.[0] || '')
+  try {
+    const parts = new Intl.DateTimeFormat('en-CA', {
+      timeZone: data.timezone, year: 'numeric', month: '2-digit', day: '2-digit',
+      hour: '2-digit', minute: '2-digit', hourCycle: 'h23'
+    }).formatToParts(new Date())
+    const { year, month, day, hour, minute } = Object.fromEntries(parts.map(part => [part.type, part.value]))
+    const today = [year, month, day].join('-')
+    // Open-Meteo timestamps are local wall times in the requested city's time zone.
+    const localNow = Date.parse(today + 'T' + hour + ':' + minute + 'Z')
+    const observed = Date.parse(stamp.slice(0, 16) + 'Z')
+    return { today, currentHour: Number(hour), old: localNow - observed > 3600000 }
+  } catch {
+    return { today: stamp.slice(0, 10), currentHour: Number(stamp.slice(11, 13)), old: false }
+  }
+}
+const rounded = value => Number.isFinite(value) ? Math.round(value) : null
 const weatherView = computed(() => {
   const data = rawWeather.value
   if (!data?.current || !data?.hourly) return { location: t(activeLocation.value.name), loading: weatherLoading.value, periods: [], hourly: [] }
   const current = data.current
   const times = data.hourly.time || []
-  const currentStamp = String(current.time || times[0] || '')
-  let today = currentStamp.slice(0, 10)
-  let currentHour = Number(currentStamp.slice(11, 13) || new Date().getHours())
-  try {
-    const parts = Object.fromEntries(new Intl.DateTimeFormat('en-CA', { timeZone: data.timezone, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', hourCycle: 'h23' }).formatToParts(new Date()).filter(part => part.type !== 'literal').map(part => [part.type, part.value]))
-    today = `${parts.year}-${parts.month}-${parts.day}`
-    currentHour = Number(parts.hour)
-  } catch { /* Open-Meteo current time remains the fallback. */ }
+  const { today, currentHour, old } = forecastTime(data)
+  const nextDay = new Date(Date.parse(today + 'T00:00:00Z') + 86400000)
+  const midnight = Number.isFinite(nextDay.getTime()) ? nextDay.toISOString().slice(0, 10) + 'T00:00' : ''
   const hourly = times.map((time, index) => ({ time: String(time), index })).filter(item => {
     const date = item.time.slice(0, 10)
     const hour = Number(item.time.slice(11, 13))
-    return (date === today && hour >= currentHour) || (date !== today && hour === 0)
+    return Number.isFinite(data.hourly.temperature_2m?.[item.index]) &&
+      ((date === today && hour >= currentHour) || item.time.slice(0, 16) === midnight)
   }).map((item, visibleIndex) => ({
     time: item.time.slice(11, 16) === '00:00' && item.time.slice(0, 10) !== today ? '24:00' : item.time.slice(11, 16),
     rawTime: item.time,
@@ -327,10 +333,16 @@ const weatherView = computed(() => {
     label: weatherMeta(data.hourly.weather_code?.[item.index]).label,
     temperature: Math.round(data.hourly.temperature_2m?.[item.index]),
     rain: Math.round(data.hourly.precipitation_probability?.[item.index] ?? 0),
+    hasRainData: Number.isFinite(data.hourly.precipitation_probability?.[item.index]),
     wind: Math.round(data.hourly.wind_speed_10m?.[item.index] ?? 0)
   }))
   const currentMeta = weatherMeta(current.weather_code)
-  return { location: t(activeLocation.value.name), loading: weatherLoading.value, located: locationDetected.value, icon: currentMeta.icon, label: currentMeta.label, temperature: Math.round(current.temperature_2m), feelsLike: Math.round(current.apparent_temperature), humidity: Math.round(current.relative_humidity_2m), wind: Math.round(current.wind_speed_10m), hourly }
+  return {
+    location: t(activeLocation.value.name), loading: weatherLoading.value, located: locationDetected.value,
+    stale: weatherStale.value || old, icon: currentMeta.icon, label: currentMeta.label,
+    temperature: rounded(current.temperature_2m), feelsLike: rounded(current.apparent_temperature),
+    humidity: rounded(current.relative_humidity_2m), wind: rounded(current.wind_speed_10m), hourly
+  }
 })
 
 function navigate(destination, inboxView = 'INBOX') {
@@ -340,17 +352,21 @@ function navigate(destination, inboxView = 'INBOX') {
   currentMailPage.value = 0; mailVersion = ''
   page.value = destination
   if (destination === 'weather') {
-    if (!rawWeather.value) fetchWeather(); else fetchRainAnalysis()
+    if (!weatherLoading.value && (!rawWeather.value || weatherView.value.stale)) fetchWeather()
+    else refreshWeatherIfDue()
   } else if (destination === 'home') {
+    refreshWeatherIfDue()
     fetchSummaries(true)
   } else if (destination === 'mail') {
     mailChannel.value = 'ALL'
     mailView.value = ['STARRED', 'SNOOZED'].includes(inboxView) ? inboxView : 'INBOX'
+    // The home shortcuts always open the full account scope, even after a previous search.
     searchText.value = ''
     searchStarred.value = false
     searchHours.value = 120
     fetchSummaries()
-    syncOutlook()
+    loadSources()
+    loadOutlookStatus()
   } else if (destination === 'social-trends') {
     fetchTrends(false)
   } else if (destination === 'world-news') {
@@ -367,7 +383,7 @@ function navigate(destination, inboxView = 'INBOX') {
 function selectMailChannel(channel) {
   currentMailPage.value = 0; mailVersion = ''
   mailChannel.value = channel
-  if (channel === 'OUTLOOK') loadOutlookStatus()
+  loadOutlookStatus()
   fetchSummaries()
 }
 
@@ -375,7 +391,9 @@ function selectMailView(view) {
   mailRequestId++
   currentMailPage.value = 0; mailVersion = ''
   mailLoading.value = false
+  const leavingPlan = mailView.value === 'PLAN' && view !== 'PLAN'
   mailView.value = view
+  if (leavingPlan) { loadSources(); loadOutlookStatus() }
   fetchSummaries()
 }
 
@@ -389,7 +407,7 @@ function mailParams() {
     starred: !home && searchStarred.value ? true : undefined }
 }
 async function fetchSummaries(silent = false, append = false) {
-  if (page.value === 'mail' && mailView.value === 'PLAN') return
+  if (!['mail', 'home'].includes(page.value) || (page.value === 'mail' && mailView.value === 'PLAN')) return
   if (silent && mailLoading.value) return
   const requestId = ++mailRequestId
   if (!silent) mailLoading.value = true
@@ -400,24 +418,23 @@ async function fetchSummaries(silent = false, append = false) {
     const home = page.value === 'home'
     if (home || (page.value === 'mail' && mailChannel.value === 'ALL' && mailView.value === 'INBOX' && !searchText.value && !searchStarred.value && searchHours.value === 120)) mailCount.value = revision.totalElements
     if (home) { mailError.value = false; return }
-    if (silent && revision.version === mailVersion) return
+    if (!mailError.value && silent && revision.version === mailVersion) return
     const nextPage = append && mailVersion === revision.version ? currentMailPage.value + 1 : 0
     const response = await axios.get('/api/mails/summaries', { params: { ...params, page: nextPage, size: 20 } })
     if (disposed || requestId !== mailRequestId) return
     summaries.value = nextPage ? [...new Map([...summaries.value, ...response.data.content].map(m => [m.id, m])).values()] : response.data.content || []
     currentMailPage.value = nextPage
     mailVersion = revision.version
+    mailError.value = false
     mailTotal.value = response.data.totalElements
-  } catch {
-    if (disposed || requestId !== mailRequestId) return
-    if (page.value === 'home') mailError.value = true
-    if (!silent) ElMessage.error(t('邮件加载失败，请确认后端服务正在运行'))
-  }
+  } catch { if (requestId !== mailRequestId || disposed) return
+    mailError.value = true
+    if (!silent) ElMessage.error(t('邮件加载失败，请确认后端服务正在运行')) }
   finally { if (requestId === mailRequestId) mailLoading.value = false }
 }
 
 async function loadOutlookStatus() {
-  if (props.mobile) return outlookStatus.value
+  if (props.mobile || page.value !== 'mail' || mailView.value === 'PLAN' || !['ALL', 'OUTLOOK'].includes(mailChannel.value)) return
   try { outlookStatus.value = (await axios.get('/api/outlook/status')).data }
   catch { outlookStatus.value = { connected: false, configured: false, desktopState: 'unavailable' } }
   return outlookStatus.value
@@ -427,26 +444,58 @@ function loadMoreMail() {
   if (!mailLoading.value) fetchSummaries(false, true)
 }
 
-async function syncOutlook(force = false) {
-  if (props.mobile) return
-  if (outlookSyncing.value || (!force && Date.now() - mailboxOpeningSync < 30000)) return
-  mailboxOpeningSync = Date.now()
-  outlookSyncing.value = true
-  try {
-    // A disconnected status must not prevent an attempt to reconnect.
-    outlookStatus.value = (await axios.post('/api/outlook/refresh', {}, { timeout: 110000 })).data
-  } catch {
-    await loadOutlookStatus()
-  } finally {
-    outlookSyncing.value = false
-    if (page.value === 'home' || page.value === 'mail') await fetchSummaries(true)
-  }
-}
 async function refreshMailbox() {
   if (props.mobile) return fetchSummaries()
   if (page.value !== 'mail') return fetchSummaries()
-  await syncOutlook(true)
-  await fetchSummaries()
+  const targets = mailChannel.value === 'ALL' ? mailChannels.slice(1).map(c => c.key) : [mailChannel.value]
+  outlookSyncing.value = true
+  try {
+    const results = await Promise.allSettled(targets.map(key => axios.post('/api/outlook/sources/' + key + '/retry', {}, { timeout: 10000 })))
+    if (results.some(r => r.status === 'rejected' && r.reason?.response?.status !== 409)) ElMessage.error(t('同步请求失败，请重试'))
+    if (page.value === 'mail') await Promise.all([loadSources(), loadOutlookStatus(), fetchSummaries()])
+  } finally { outlookSyncing.value = false }
+}
+
+async function clearInbox() {
+  if (bulkBusy.value || mailView.value !== 'INBOX' || page.value !== 'mail') return
+  const params = mailParams(), label = t(channelLabel.value)
+  bulkBusy.value = true
+  try {
+    // Snapshot all matching IDs before modifying anything. Paging while removing rows skips mail.
+    const revision = async () => (await axios.get('/api/mails/revision', { params })).data
+    const before = await revision()
+    if (!before.totalElements) return
+    const ids = new Set()
+    for (let page = 0; page < Math.ceil(before.totalElements / 100); page++) {
+      const { data } = await axios.get('/api/mails/summaries', { params: { ...params, page, size: 100 } })
+      for (const row of data.content) {
+        if (!Number.isSafeInteger(row.id) || row.id <= 0) throw new Error()
+        ids.add(row.id)
+      }
+    }
+    const unchanged = async () => !disposed && page.value === 'mail' && mailView.value === 'INBOX'
+      && JSON.stringify(params) === JSON.stringify(mailParams()) && ids.size === before.totalElements
+      && (await revision()).version === before.version
+    if (!await unchanged()) return ElMessage.error(t('邮件列表已变化，请重试'))
+    await ElMessageBox.confirm(label + ' · ' + ids.size + ' ' + t('封匹配邮件（所有分页）将标为已读并移出 Smart Inbox。原邮箱不变。'),
+      t('全部已读并移出'), { confirmButtonText: t('确认移出'), cancelButtonText: t('取消'), closeOnClickModal: false })
+    if (!await unchanged()) return ElMessage.error(t('邮件列表已变化，请重试'))
+    let failed = 0
+    const list = [...ids]
+    for (let i = 0; i < list.length; i += 4) {
+      const results = await Promise.allSettled(list.slice(i,i+4).map(id => axios.patch('/api/mails/' + id + '/read', { value:true }, {timeout:15000})))
+      failed += results.filter(r => r.status === 'rejected').length
+    }
+    mailPlanRevision.value++
+    if (failed) ElMessage.error(t('未能确认移出的邮件数') + ' · ' + failed)
+    else ElMessage.success(t('已从 Smart Inbox 收件箱移除，原邮箱状态没有改变') + ' · ' + ids.size)
+  } catch (error) {
+    if (!['cancel','close'].includes(error)) ElMessage.error(t('批量操作失败，请重试'))
+  } finally {
+    bulkBusy.value = false
+    mailVersion = ''
+    if (!disposed && ['home','mail'].includes(page.value)) await fetchSummaries()
+  }
 }
 
 async function openMailDetail(item) {
@@ -527,7 +576,7 @@ async function markMailRead(item) {
       const index = summaries.value.findIndex(mail => mail.id === item.id)
       if (index >= 0) summaries.value[index] = { ...summaries.value[index], ...updated }
     }
-    if (!item.inboxRead) mailCount.value = Math.max(0, mailCount.value - 1)
+    if (!item.inboxRead && mailCount.value != null) mailCount.value = Math.max(0, mailCount.value - 1)
     if (selectedMail.value?.id === item.id) closeMailDetail()
     ElMessage.success(t('已从 Smart Inbox 收件箱移除，原邮箱状态没有改变'))
   } catch (error) {
@@ -556,7 +605,6 @@ async function fetchUsNews(refresh = false) {
   try {
     const response = await axios.get('/api/dashboard/us-news', { params: { refresh } })
     worldNews.value = Array.isArray(response.data?.combined) ? response.data.combined : []
-    savePreview('news', worldNews.value.slice(0, 2))
     usNewsSources.value = Array.isArray(response.data?.sources) ? response.data.sources : []
   } catch (error) { console.warn('Failed to load U.S. news sources', error) }
   finally { usNewsLoading.value = false }
@@ -567,7 +615,6 @@ async function fetchTrends(refresh = false) {
   try {
     const response = await axios.get('/api/dashboard/trends', { params: { refresh } })
     trendPlatforms.value = Array.isArray(response.data) ? response.data : []
-    savePreview('trends', trendPlatforms.value.map(p => ({ ...p, items: (p.items || []).slice(0, 2) })))
   } catch (error) { console.warn('Failed to load social trends', error) }
   finally { trendsLoading.value = false }
 }
@@ -586,59 +633,75 @@ async function fetchWatch(refresh = false) {
       sources: Array.isArray(response.data?.sources) ? response.data.sources : [],
       updatedAt: response.data?.updatedAt || null
     }
-    savePreview('watch', { movies: watchData.value.movies.slice(0, 1), tvShows: watchData.value.tvShows.slice(0, 1) })
   } catch (error) { console.warn('Failed to load watch center', error) }
   finally { watchLoading.value = false }
 }
 
+function refreshWeatherIfDue() {
+  if (disposed || document.hidden || !['home', 'weather'].includes(page.value) || weatherLoading.value || locating.value) return
+  if (!rainAnalysisLoading.value && (!lastWeatherAttempt || Date.now() - lastWeatherAttempt >= 15 * 60000)) fetchWeather()
+}
+
 async function fetchWeather() {
+  lastWeatherAttempt = Date.now()
   const requestId = ++weatherRequestId
-  rainRequestId++; rainAnalysis.value = null
+  const previousHours = rainAnalysis.value && rawWeather.value ? JSON.stringify(weatherView.value.hourly) : null
+  rainRequestId++
+  rainAnalysisLoading.value = false
+  if (!previousHours) rainAnalysis.value = null
   weatherLoading.value = true
-  let loaded = false
   try {
     const { latitude, longitude } = activeLocation.value
-    const data = (await axios.get('/api/dashboard/weather', { params: { latitude, longitude } })).data
+    const { data } = await axios.get('/api/dashboard/weather', { params: { latitude, longitude }, timeout: 20000 })
     if (disposed || requestId !== weatherRequestId) return
+    if (!Number.isFinite(data?.current?.temperature_2m) || !Array.isArray(data?.hourly?.time)) throw new Error('Invalid forecast')
     rawWeather.value = data
+    weatherStale.value = false
+    if (previousHours && previousHours !== JSON.stringify(weatherView.value.hourly)) rainAnalysis.value = null
     savePreview('weather', { location: locationKey.value, data })
-    loaded = true
-  } catch (error) { console.warn('Failed to load weather', error) }
-  finally { if (requestId === weatherRequestId) weatherLoading.value = false }
-  if (loaded && page.value === 'weather') fetchRainAnalysis()
+  } catch {
+    if (!disposed && requestId === weatherRequestId) weatherStale.value = !!rawWeather.value
+  } finally {
+    if (requestId === weatherRequestId) weatherLoading.value = false
+  }
 }
 
 async function fetchRainAnalysis() {
+  if (page.value !== 'weather' || rainAnalysisLoading.value || weatherLoading.value || weatherView.value.stale) return
   const hours = weatherView.value.hourly.map(({ time, temperature, rain, label }) => ({ time, temperature, rain, label }))
   if (!hours.length) return
   const requestId = ++rainRequestId
   rainAnalysisLoading.value = true
   rainAnalysis.value = null
   try {
-    const data = (await axios.post('/api/dashboard/weather/analysis', { location: t(activeLocation.value.name), hours })).data
+    const data = (await axios.post('/api/dashboard/weather/analysis', { location: t(activeLocation.value.name), hours }, { timeout: 90000 })).data
     if (!disposed && requestId === rainRequestId) rainAnalysis.value = data
-  } catch (error) { console.warn('Failed to analyze rain forecast', error) }
-  finally { if (requestId === rainRequestId) rainAnalysisLoading.value = false }
+  } catch {
+    if (!disposed && requestId === rainRequestId && page.value === 'weather') ElMessage.error(t('降雨分析失败，请重试'))
+  } finally { if (requestId === rainRequestId) rainAnalysisLoading.value = false }
 }
 
 function changeLocation(key) {
+  if (key !== locationKey.value) rawWeather.value = null
+  locationDetected.value = key === 'detected'
   locationKey.value = key
-  if (key !== 'detected') localStorage.setItem('smart-inbox.weather-location', key)
+  if (key !== 'detected') rememberCity(key)
   fetchWeather()
 }
 
 function detectLocation() {
   if (locating.value) return
-  if (!navigator.geolocation) { fetchWeather(); return }
+  if (!navigator.geolocation) { ElMessage.error(t('定位失败，继续使用所选城市')); return }
   locating.value = true
   navigator.geolocation.getCurrentPosition(position => {
     if (disposed) return
+    rawWeather.value = null
     const latitude = position.coords.latitude
     const longitude = position.coords.longitude
     const nearest = locations.map(item => ({ ...item, distance: distanceKm(latitude, longitude, item.latitude, item.longitude) })).sort((a, b) => a.distance - b.distance)[0]
     if (nearest && nearest.distance <= 80) {
       locationKey.value = nearest.key
-      localStorage.setItem('smart-inbox.weather-location', nearest.key)
+      rememberCity(nearest.key)
     } else {
       detectedLocation.value = { key: 'detected', name: '当前位置', latitude, longitude }
       locationKey.value = 'detected'
@@ -649,7 +712,7 @@ function detectLocation() {
   }, () => {
     if (disposed) return
     locating.value = false
-    fetchWeather()
+    ElMessage.error(t('定位失败，继续使用所选城市'))
   }, { enableHighAccuracy: false, timeout: 10000, maximumAge: 600000 })
 }
 
@@ -708,7 +771,6 @@ async function enableNotifications() {
     ElMessage.success(!enabled ? t('已关闭邮件提醒') : permission === 'granted'
       ? t('已启用桌面与应用内提醒；关闭程序或待机时暂停，恢复后补提醒')
       : t('已启用应用内提醒；未获得桌面通知权限，回到应用时显示提醒'))
-    if (enabled) pollReminders()
   } catch { ElMessage.error(t('提醒设置保存失败，请重试')) }
   finally { reminderSettingBusy.value = false }
 }
@@ -732,38 +794,78 @@ async function pollReminders() {
 }
 async function loadPreferences() {
   try {
-    const settings = (await axios.get('/api/dashboard/preferences')).data
-    if(settings.weatherLocation) locationKey.value=settings.weatherLocation
+    const settings = (await axios.get('/api/dashboard/preferences', { timeout: 8000 })).data
+    if (disposed) return
+    if (locations.some(item => item.key === settings.weatherLocation) && locationKey.value !== settings.weatherLocation) {
+      lastWeatherAttempt = 0
+      locationKey.value = settings.weatherLocation
+      locationDetected.value = false
+      rawWeather.value = null
+      weatherRequestId++
+      weatherLoading.value = false
+    }
     if(settings.mailBlockAd) blockAd.value=settings.mailBlockAd==='true'
     remindersEnabled.value=settings.remindersEnabled==='true'
   } catch { /* Existing local city is the offline fallback. */ }
+  await nextTick()
   reminderSettingsReady=true
 }
-async function onRestored() { await loadPreferences(); await refreshTasks({ force: true }); mailVersion=''; fetchSummaries(true); fetchWeather() }
-function onVisibility() { if (!document.hidden) { if (['mail','home'].includes(page.value)) fetchSummaries(true); pollReminders() } }
-watch([blockAd, searchHours, searchStarred], () => { mailVersion=''; if (page.value === 'mail') fetchSummaries() })
-watch(blockAd, value => { if(reminderSettingsReady) axios.put('/api/dashboard/preferences', {mailBlockAd:String(value)}).catch(()=>{}) })
+async function onRestored() {
+  reminderSettingsReady = false
+  await loadPreferences()
+  if (disposed) return
+  await refreshTasks({ force: true })
+  mailVersion = ''
+  if (['home','mail'].includes(page.value)) fetchSummaries(true)
+  lastWeatherAttempt = 0
+  refreshWeatherIfDue()
+}
+function onVisibility() {
+  if (document.hidden) return
+  now.value = new Date()
+  if (['mail', 'home'].includes(page.value)) fetchSummaries(true)
+  refreshWeatherIfDue()
+  pollReminders()
+}
+watch(remindersEnabled, enabled => {
+  clearInterval(reminderTimer)
+  if (enabled && !disposed) {
+    pollReminders()
+    reminderTimer = setInterval(pollReminders, 60000)
+  }
+})
+watch(blockAd, value => {
+  mailVersion = ''
+  if (page.value === 'mail') fetchSummaries()
+  else if (page.value === 'home') fetchSummaries(true)
+  if (reminderSettingsReady) axios.put('/api/dashboard/preferences', { mailBlockAd: String(value) }).catch(() => {})
+})
 watch(locationKey, value => { if(reminderSettingsReady && value!=='detected') axios.put('/api/dashboard/preferences', {weatherLocation:value}).catch(()=>{}) })
 onMounted(async () => {
-  removeFocusShortcut = installFocusShortcut({ window, document, controller: focusController, isEnabled: focusShortcutEnabled,
-    onPending: () => showFocusShortcutNotice({ message: '正在切换计时…' }), onResult: showFocusShortcutNotice })
-  trendPlatforms.value=readPreview('trends') || []
-  worldNews.value=readPreview('news') || []
-  watchData.value=readPreview('watch') || watchData.value
   const cachedWeather=readPreview('weather', 10*60000)
   if(cachedWeather?.location === locationKey.value) rawWeather.value=cachedWeather.data
-  fetchSummaries(true); loadOutlookStatus()
-  mailPollTimer=setInterval(() => { if (!document.hidden && ['home','mail'].includes(page.value)) {fetchSummaries(true);loadOutlookStatus()} },30000)
-  clockTimer=setInterval(() => {now.value=new Date()},30000)
-  reminderTimer=setInterval(pollReminders,60000)
+  fetchSummaries(true)
+  mailPollTimer = setInterval(() => {
+    if (document.hidden) return
+    if (page.value === 'home') fetchSummaries(true)
+    if (page.value === 'mail' && mailView.value !== 'PLAN') {
+      fetchSummaries(true)
+      loadOutlookStatus()
+      loadSources()
+    }
+  }, 30000)
+  clockTimer = setInterval(() => {
+    if (document.hidden) return
+    now.value = new Date()
+    refreshWeatherIfDue()
+  }, 30000)
   document.addEventListener('visibilitychange',onVisibility)
   window.addEventListener('smart-inbox:mobile-resume',onVisibility)
   await loadPreferences()
   if(disposed) return
-  detectLocation(); pollReminders()
+  refreshWeatherIfDue()
 })
 onBeforeUnmount(() => {
-  removeFocusShortcut?.(); focusController.dispose(); clearTimeout(focusNoticeTimer)
   disposed=true; mailRequestId++; weatherRequestId++; rainRequestId++; detailRequestId++; insightRequestId++
   clearInterval(mailPollTimer); clearInterval(clockTimer); clearInterval(reminderTimer)
   document.removeEventListener('visibilitychange',onVisibility)
@@ -903,9 +1005,4 @@ onBeforeUnmount(() => {
   .header-status-label { position: absolute; width: 1px; height: 1px; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
   .workspace-content { min-height: calc(100dvh - 64px - env(safe-area-inset-top)); padding-top: 16px; padding-left: max(12px, env(safe-area-inset-left)); padding-right: max(12px, env(safe-area-inset-right)); }
 }
-.focus-shortcut-notice { position: fixed; z-index: 2100; top: calc(22px + env(safe-area-inset-top)); left: 50%; transform: translateX(-50%); width: max-content; max-width: calc(100vw - 40px); box-sizing: border-box; padding: 13px 20px; border: 1px solid #dce4ed; border-radius: 14px; background: #fff; color: #263b55; box-shadow: 0 8px 30px #233b5733; font-size: 14px; font-weight: 700; pointer-events: none; }
-.focus-shortcut-notice.effective { border-color: #ff0000; background: #ff0000; color: #230000; }
-.focus-shortcut-notice.ineffective { border-color: #008000; background: #008000; color: #fff; }
-.workspace-content:has(.focus-center[data-focus-state="INEFFECTIVE"]) { background: #008000; --focus-state-ink: #fff; }
-.workspace-content:has(.focus-center[data-focus-state="EFFECTIVE"]) { background: #ff0000; --focus-state-ink: #230000; }
 </style>

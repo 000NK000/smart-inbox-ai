@@ -64,7 +64,7 @@ final class JobApplicationMatcher {
         return String.join(" ", java.util.Arrays.copyOf(words, end));
     }
 
-    private static String normalized(String value) {
+    static String normalized(String value) {
         return Normalizer.normalize(value == null ? "" : value, Normalizer.Form.NFKC)
                 .toLowerCase(Locale.ROOT).replaceAll("[^\\p{L}\\p{N}]+", " ").trim();
     }

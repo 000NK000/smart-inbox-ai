@@ -18,6 +18,10 @@ public class StockService {
     private final StockGptService gpt;
     private final ObjectMapper json;
     private final ReentrantLock reportLock = new ReentrantLock();
+    <T> T withReportLock(java.util.function.Supplier<T> action) {
+        if (!reportLock.tryLock()) throw new ResponseStatusException(HttpStatus.TOO_MANY_REQUESTS,"正在生成另一份报告，请稍后再试");
+        try { return action.get(); } finally { reportLock.unlock(); }
+    }
     private Map<String,Object> portfolio;
     private long portfolioFetchedAt;
     public StockService(StockWatchRepository watches,StockReportRepository reports,StockIbkrService ibkr,StockGptService gpt,ObjectMapper json) {

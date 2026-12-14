@@ -28,3 +28,17 @@ test('Excel cells are literal text with no notes, private links, mail or formula
   assert.match(sheet, /state="frozen"/)
   for (const file of Object.values(files)) assert.doesNotMatch(strFromU8(file), /secret|<f[ >]|TargetMode="External"/)
 })
+
+test('reviewed status distinguishes assessment expiry and termination without exporting notes', () => {
+  const data = [
+    {stage: 'ASSESSMENT', notes: '【邮件核对 · 笔试邀请已过期】private'},
+    {stage: 'ASSESSMENT', notes: '【邮件核对 · 笔试已提交】private'},
+    {stage: 'RESULT', result: 'OTHER', notes: '【邮件核对 · 已终止】private'},
+    {stage: 'INTERVIEW', notes: '【邮件核对 · 审核中】private'},
+    {stage: 'RESULT', result: 'OFFER', notes: '【邮件核对 · 已终止】private'}
+  ]
+  const rows = applicationData(data)
+  assert.deepEqual(rows.map(r => r[4]), ['笔试邀请已过期','笔试已提交','结果','面试','结果'])
+  assert.deepEqual(rows.map(r => r[5]), [undefined,undefined,'已终止',undefined,'Offer'])
+  assert.doesNotMatch(JSON.stringify(rows), /private/)
+})

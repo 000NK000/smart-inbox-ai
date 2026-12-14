@@ -187,6 +187,16 @@ class StockGptServiceTest {
         assertFalse(refresh.containsKey("scope"));
         assertTrue(mapper.writeValueAsString(disk.get("gpt")).contains("rotated-refresh"));
     }
+    @Test void portfolioStrategyUsesScopedPlanningInstructionsWithoutChangingOrdinaryResearch() throws Exception {
+        login("oaiapp_alpha","subject-a");
+        service.analyzeStrategy("model-a","程序计算的条件方案");
+        JsonNode strategy=mapper.readTree(http.lastResponseBody);
+        assertEquals(StockGptService.STRATEGY_INSTRUCTIONS,strategy.path("instructions").asText());
+        assertTrue(strategy.path("instructions").asText().contains("参考价、数量及预算"));
+        assertFalse(strategy.path("store").asBoolean());
+        service.analyze("model-a","普通研究资料");
+        assertEquals(StockGptService.INSTRUCTIONS,mapper.readTree(http.lastResponseBody).path("instructions").asText());
+    }
 
     @Test void sameEmailAccountsKeepDistinctRegistrationsAndClearCatalogOnSwitch() throws Exception {
         login("oaiapp_alpha", "subject-a");

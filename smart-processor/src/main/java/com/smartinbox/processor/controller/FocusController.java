@@ -13,7 +13,7 @@ public class FocusController {
     private final FocusService focus;
     public FocusController(FocusService focus) { this.focus = focus; }
     @GetMapping public FocusService.Overview overview(@RequestParam(required = false) String zone) { return focus.overview(zone); }
-    @PostMapping("/presence") public FocusService.PresenceState presence(@RequestBody Presence body) { return focus.presence(body.runtimeId(), body.zone()); }
+    @PostMapping("/presence") public FocusService.PresenceState presence(@RequestBody Presence body) { return focus.stopPresence(body.runtimeId(), body.zone()); }
     @PostMapping("/presence/stop") public FocusService.PresenceState stopPresence(@RequestBody Presence body) { return focus.stopPresence(body.runtimeId(), body.zone()); }
     @PostMapping("/switch") public FocusService.Overview switchCategory(@RequestBody Switch body) { return focus.switchCategory(body.id(), body.zone()); }
     @RequestMapping(value = {"/start", "/stop", "/limit"}, method = {RequestMethod.POST, RequestMethod.PUT})

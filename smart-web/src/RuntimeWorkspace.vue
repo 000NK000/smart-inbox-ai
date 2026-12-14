@@ -10,6 +10,7 @@
       <span v-if="error" class="runtime-error" role="alert">{{ t(error) }}</span>
     </template>
   </InboxWorkspace>
+  <StockMonitorNotice v-if="runtime.mode === 'active' && !paused" />
   </div>
   <main v-if="runtime.mode !== 'active'" class="standby-screen" :class="{ 'mobile-offline': mobile }">
     <header><span>SMART INBOX</span></header>
@@ -44,6 +45,7 @@ import zhCn from 'element-plus/es/locale/lang/zh-cn'
 import InboxWorkspace from './InboxWorkspace.vue'
 import StandbySwitch from './components/StandbySwitch.vue'
 import DesktopExitButton from './components/DesktopExitButton.vue'
+import StockMonitorNotice from './components/StockMonitorNotice.vue'
 import { readJson, setMobileContentLock, MOBILE_AUTH_REQUIRED, MOBILE_RESUME } from './utils/mobileAccess.js'
 const props = defineProps({ mobile: { type: Boolean, default: false }, paused: { type: Boolean, default: false } })
 const elementLocale = computed(() => locale.value === 'en-US' ? en : zhCn)

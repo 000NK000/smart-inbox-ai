@@ -153,6 +153,7 @@
 import { computed, ref, watch } from 'vue'
 import { useI18n } from '../i18n/index.js'
 import { usePhilosophyQuote } from '../utils/philosophyQuotes.js'
+import { useTaskStore } from '../stores/taskStore'
 
 const props = defineProps({
   mobile: Boolean,
@@ -160,8 +161,6 @@ const props = defineProps({
   weather: { type: Object, required: true },
   mailCount: Number,
   mailError: Boolean,
-  todaySummary: { type: Object, required: true },
-  taskError: Boolean,
   clock: String,
   dateLabel: String
 })
@@ -169,11 +168,11 @@ defineEmits(['navigate'])
 
 const { t, locale, setLocale } = useI18n()
 const philosophyQuote = usePhilosophyQuote(locale)
-const summary = computed(() => props.todaySummary)
+const { summary, error: taskError } = useTaskStore({ items: false })
 
 // The API's dueToday includes already overdue items. Use the same disjoint groups as Today.
 const dueToday = computed(() => {
-  const { open = 0, overdue = 0, upcoming = 0, noDeadline = 0 } = summary.value
+  const { open, overdue, upcoming, noDeadline } = summary.value
   return Math.max(0, open - overdue - upcoming - noDeadline)
 })
 
@@ -200,11 +199,7 @@ const desktopTools = [
   { route: 'credentials', label: '密钥管理', style: 'credentials-shortcut', path: 'M14 13a6 6 0 1 0-3-3L2 19v3h4l2-2v-2h2Z M17 7h.1' },
   { route: 'operations', label: '运行与备份', style: 'operations-entry', path: 'M3 4h18v7H3z M3 14h18v7H3z M7 7.5h2 M7 17.5h2' }
 ]
-const sharedTools = [
-  { route: 'focus', label: '专注与每周复盘', style: 'focus-entry', path: 'M21 13a9 9 0 1 1-18 0 9 9 0 1 1 18 0 M12 7v6l3 2 M9 1h6' },
-  { route: 'practice', label: '刷题进度与熟练度', style: 'practice-entry', path: 'M7 6l-6 6 6 6 M17 6l6 6-6 6 M14 3l-4 18' }
-]
-const availableTools = computed(() => [...sharedTools, ...(props.mobile ? mobileTools : desktopTools)])
+const availableTools = computed(() => props.mobile ? mobileTools : desktopTools)
 
 const miniChartPoints = computed(() => {
   const hours = props.weather.hourly || []

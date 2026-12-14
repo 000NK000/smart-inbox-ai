@@ -4,14 +4,12 @@ import { resolve, sep, extname, dirname } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { createRuntimeControl } from './runtime-control.mjs'
 import { createMobileAccess } from './mobile-access.mjs'
-import { createFocusPresence } from './focus-presence.mjs'
 
 const mime = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.json': 'application/json', '.svg': 'image/svg+xml', '.png': 'image/png', '.jpg': 'image/jpeg', '.ico': 'image/x-icon', '.woff2': 'font/woff2', '.webmanifest': 'application/manifest+json' }
 export function createDesktopServer(root, options = {}) {
   const dist = resolve(root, 'smart-web/dist')
   const runtime = options.runtime || createRuntimeControl(root)
   const gatewayPort = options.gatewayPort || 8080
-  const focus = createFocusPresence(runtime, { gatewayPort, ...options.focusOptions })
   const mobile = createMobileAccess(root, { ...options.mobileOptions, runtime, gatewayPort })
   const server = createServer((req, res) => {
     if (!['127.0.0.1:5173', 'localhost:5173'].includes(req.headers.host) || !['127.0.0.1', '::1', '::ffff:127.0.0.1'].includes(req.socket.remoteAddress)) {
@@ -45,9 +43,8 @@ export function createDesktopServer(root, options = {}) {
     }))
   })
   server.mobileAccess = mobile
-  server.focusPresence = focus
-  server.on('listening', () => { void mobile.start(); void focus.start() })
-  server.on('close', () => { void mobile.close(); void focus.close() })
+  server.on('listening', () => { void mobile.start() })
+  server.on('close', () => { void mobile.close() })
   return server
 }
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
@@ -57,7 +54,6 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
   const shutdown = async () => {
     if (closing) return
     closing = true
-    await server.focusPresence.close()
     await server.mobileAccess.close()
     server.close()
   }

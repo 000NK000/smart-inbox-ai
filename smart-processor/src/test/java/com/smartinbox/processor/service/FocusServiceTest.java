@@ -216,6 +216,12 @@ class FocusServiceTest {
         assertFalse(json.contains("private-desktop"));
     }
 
+    @Test void oldDesktopHeartbeatDoesNotRestartRetiredTimer() throws Exception {
+        mvc.perform(post("/api/focus/presence").contentType("application/json").content("{\"runtimeId\":\"desktop\",\"zone\":\"UTC\"}"))
+                .andExpect(status().isOk());
+        assertEquals(0, sessions.count());
+    }
+
     @Test void invalidInputsAndRetiredEndpointsCannotStartTimers() throws Exception {
         mvc.perform(post("/api/focus/presence").contentType("application/json").content("{\"runtimeId\":\"\",\"zone\":\"UTC\"}"))
                 .andExpect(status().isBadRequest());

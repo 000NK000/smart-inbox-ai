@@ -14,6 +14,22 @@ const outcomes = {
   WITHDRAWN: ['已撤回', 'Withdrawn'], OTHER: ['其他结果', 'Other']
 }
 
+// Specific progress from a reviewed note is only valid while the saved stage still agrees.
+// Never export free-form notes or let an old assessment mask a later outcome.
+const reviewedStates = [
+  ['APPLIED', null, '审核中', 'Under review'],
+  ['ASSESSMENT', null, '笔试已提交', 'Assessment submitted'],
+  ['ASSESSMENT', null, '笔试邀请已过期', 'Assessment expired'],
+  ['RESULT', 'OTHER', '已终止', 'Process ended']
+]
+
+export function reviewedProgress(item, english = false) {
+  const tag = item.notes?.match(/^【邮件核对 · ([^】\n]+)】/m)?.[1]
+  const state = reviewedStates.find(([stage, result, label]) =>
+    item.stage === stage && (item.result || null) === result && label === tag)
+  return state?.[english ? 3 : 2]
+}
+
 export function submissionState(item) {
   if (item.stage === 'PREPARING') return item.appliedAt == null ? 'pending' : 'check'
   return ['APPLIED', 'ASSESSMENT', 'INTERVIEW', 'RESULT'].includes(item.stage) ? 'submitted' : 'check'
@@ -33,8 +49,11 @@ export function applicationData(items, english = false) {
   const index = english ? 1 : 0
   return [...items].sort((a, b) => (b.appliedAt ?? -1) - (a.appliedAt ?? -1)).map(item => {
     const state = submissionState(item)
-    return [item.company, item.role, item.location, statuses[state][index], stages[item.stage]?.[index],
-      outcomes[item.result]?.[index], day(item.appliedAt), day(item.nextActionAt)]
+    const detail = reviewedProgress(item, english)
+    const stage = item.stage !== 'RESULT' && detail ? detail : stages[item.stage]?.[index]
+    const outcome = item.stage === 'RESULT' && detail ? detail : outcomes[item.result]?.[index]
+    return [item.company, item.role, item.location, statuses[state][index], stage,
+      outcome, day(item.appliedAt), day(item.nextActionAt)]
   })
 }
 
@@ -53,7 +72,7 @@ function relationships(entries) {
 }
 
 function worksheet(items, english) {
-  const widths = [34, 56, 32, 23, 20, 19, 18, 21]
+  const widths = [34, 56, 32, 23, 28, 20, 18, 21]
   const rows = [english ? headers.en : headers.zh, ...applicationData(items, english)]
   const cells = rows.map((values, i) => {
     let lines = 1

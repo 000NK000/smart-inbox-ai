@@ -16,8 +16,10 @@ public class StockController {
     private final StockIbkrService ibkr;
     private final StockGptService gpt;
     private final StockSessionFilter sessions;
-    public StockController(StockService service,StockIbkrService ibkr,StockGptService gpt,StockSessionFilter sessions) {
-        this.service=service;this.ibkr=ibkr;this.gpt=gpt;this.sessions=sessions;
+    private final StockPriceAnalysisService prices;
+    private final StockStrategyService strategy;
+    public StockController(StockService service,StockIbkrService ibkr,StockGptService gpt,StockSessionFilter sessions,StockPriceAnalysisService prices,StockStrategyService strategy) {
+        this.service=service;this.ibkr=ibkr;this.gpt=gpt;this.sessions=sessions;this.prices=prices;this.strategy=strategy;
     }
     @GetMapping("/session") public Object session() { return Map.of("token",sessions.issue(),"expiresInSeconds",1800); }
     @GetMapping("/status") public Object status() {
@@ -58,6 +60,15 @@ public class StockController {
             @RequestParam(defaultValue="1M") String range, @RequestParam(required=false) Long contractId,
             @RequestParam(defaultValue="false") boolean refresh) { return service.history(scope,range,contractId,refresh); }
     @GetMapping("/watchlist") public Object watchlist() { return service.watchlist(); }
+    @GetMapping("/price-analysis/targets") public Object priceTargets() { return prices.targets(); }
+    @GetMapping("/strategy") public Object strategy() { return strategy.latest(); }
+    @PostMapping("/strategy") public Object createStrategy(@RequestBody(required=false) StockStrategyService.Request body) { return strategy.generate(body); }
+    @PostMapping("/strategy/{id}/explanation") @ResponseStatus(HttpStatus.CREATED)
+    public Object explainStrategy(@PathVariable String id,@RequestBody StockStrategyService.ExplainRequest body) { return strategy.explain(id,body); }
+    @GetMapping("/price-analysis") public Object priceAnalyses() { return prices.saved(); }
+    @PostMapping("/price-analysis") public Object calculatePrice(@RequestBody StockPriceAnalysisService.Request body) { return prices.calculate(body); }
+    @PostMapping("/price-analysis/{id}/explanation") @ResponseStatus(HttpStatus.CREATED)
+    public Object explainPrice(@PathVariable String id,@RequestBody StockPriceAnalysisService.ExplainRequest body) { return prices.explain(id,body); }
     @PostMapping("/watchlist") @ResponseStatus(HttpStatus.CREATED) public Object create(@RequestBody StockService.WatchRequest body) { return service.create(body); }
     @PutMapping("/watchlist/{id}") public Object update(@PathVariable String id,@RequestBody StockService.WatchRequest body) { return service.update(id,body); }
     @DeleteMapping("/watchlist/{id}") @ResponseStatus(HttpStatus.NO_CONTENT) public void delete(@PathVariable String id,@RequestParam Long version) { service.delete(id,version); }

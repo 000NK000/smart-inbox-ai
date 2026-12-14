@@ -102,7 +102,7 @@ test('a runtime that starts in standby does not create any focus session until r
   assert.equal(f.calls[0].path, '/api/focus/presence')
 })
 
-test('Vite presence starts on listening and is stopped when its HTTP server closes', async t => {
+test('Vite no longer starts the retired timer', async t => {
   const f = fixture(t)
   const httpServer = new EventEmitter()
   httpServer.address = () => ({ port: 5173 })
@@ -110,10 +110,10 @@ test('Vite presence starts on listening and is stopped when its HTTP server clos
   plugin.configureServer({ httpServer, middlewares: { use() {} } })
   assert.equal(f.calls.length, 0)
   httpServer.emit('listening')
-  await waitFor(() => f.calls.length === 1)
+  await Promise.resolve()
   httpServer.emit('close')
-  await waitFor(() => f.calls.length === 2)
-  assert.equal(f.calls[1].path, '/api/focus/presence/stop')
+  await Promise.resolve()
+  assert.equal(f.calls.length, 0)
 })
 
 test('a Vite preview on another port cannot replace the desktop focus owner', async t => {

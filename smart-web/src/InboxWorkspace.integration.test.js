@@ -14,9 +14,6 @@ Object.defineProperty(globalThis, 'navigator', { configurable: true, value: dom.
 window.scrollTo = () => {}
 const Vue = await import('vue')
 const i18n = await import('./i18n/index.js')
-const focusController = await import('./stores/focusController.js')
-const focusShortcut = await import('./utils/focusShortcut.js')
-const focusTime = await import('./utils/focusTime.js')
 const philosophyQuotes = await import('./utils/philosophyQuotes.js')
 const { readPreview, savePreview } = await import('./utils/previewCache.js')
 const tick = async () => { for (let i = 0; i < 20; i++) { await Promise.resolve(); await Vue.nextTick() } }
@@ -72,7 +69,7 @@ async function mountWorkspace(overrides = {}) {
       calls.push({ method: 'post', url, body, config })
       const override = overrides.post?.(url, body, config)
       if (override !== undefined) return override
-      if (url === '/api/outlook/refresh') return { data: { connected: true } }
+      if (url.endsWith('/retry')) return { data: {} }
       throw new Error('Unexpected POST ' + url)
     },
     async patch(url, body) {
@@ -88,26 +85,49 @@ async function mountWorkspace(overrides = {}) {
   }
   const modules = {
     './i18n/index.js': i18n,
-    './stores/focusController.js': focusController,
-    './utils/focusShortcut.js': focusShortcut,
-    '../stores/focusController.js': focusController,
-    '../utils/focusTime.js': focusTime,
     '../i18n/index.js': i18n,
     '../utils/philosophyQuotes.js': philosophyQuotes,
     vue: Vue, axios,
     './utils/asyncPanel.js': { createAsyncPanel: () => panel },
-    'element-plus': { ElSwitch: templateElement, ElIcon: templateElement, ElMessage: { error(message) { messages.push({ type: 'error', message }) }, success(message) { messages.push({ type: 'success', message }) } }, ElNotification() {}, ElMessageBox: {} },
+    'element-plus': { ElSwitch: templateElement, ElIcon: templateElement, ElMessage: { error(message) { messages.push({ type: 'error', message }) }, success(message) { messages.push({ type: 'success', message }) } }, ElNotification() {}, ElMessageBox: { confirm: overrides.confirm } },
     '@element-plus/icons-vue': { Loading: panel },
-    './stores/taskStore': { useTaskStore: () => ({ summary: Vue.ref({ open: 0 }), refresh: async () => {} }) },
+    './stores/taskStore': { refreshTasks: async () => {} },
+    '../stores/taskStore': { useTaskStore: () => ({ summary: Vue.ref({ open: 12, dueToday: 5, overdue: 4, upcoming: 3, noDeadline: 3 }), error: Vue.ref('') }) },
     './utils/previewCache': { readPreview, savePreview }
   }
-  if (overrides.realFocus) {
-    const focus = compile(await readFile(new URL('./components/FocusCenter.vue', import.meta.url), 'utf8'), modules)
-    modules['./utils/asyncPanel.js'].createAsyncPanel = loader => String(loader).includes('FocusCenter.vue') ? focus : panel
+  if (overrides.realTasks) {
+    const taskStore = modules['../stores/taskStore']
+    const summary = taskStore.useTaskStore().summary
+    Object.assign(taskStore, {
+      useTaskStore: () => ({ summary, tasks: Vue.ref([]), error: Vue.ref(''), refresh: async () => {} }),
+      createTask: input => axios.post('/api/tasks', input), parseDue: () => null,
+      taskError: () => 'offline', priorities: { NORMAL: '一般' }
+    })
+    const tasks = compile(await readFile(new URL('./components/TaskManager.vue', import.meta.url), 'utf8'), modules)
+    modules['./utils/asyncPanel.js'].createAsyncPanel = loader => String(loader).includes('TaskManager.vue') ? tasks : panel
+  }
+  if (overrides.realBrief) {
+    modules['../utils/dailyBrief.js'] = await import('./utils/dailyBrief.js')
+    const tasks = Vue.ref(overrides.tasks || [])
+    modules['../stores/taskStore'].useTaskStore = () => ({
+      tasks, summary: Vue.ref({ open: tasks.value.length, dueToday: 0, overdue: 0, upcoming: 0, noDeadline: 0 }),
+      openTasks: Vue.computed(() => tasks.value.filter(row => row.status !== 'COMPLETED')),
+      error: Vue.ref(overrides.taskError || ''), loading: Vue.ref(false), refresh: overrides.refresh || (() => {})
+    })
+    const brief = compile(await readFile(new URL('./components/DailyBrief.vue', import.meta.url), 'utf8'), modules)
+    modules['./utils/asyncPanel.js'].createAsyncPanel = loader => String(loader).includes('DailyBrief.vue') ? brief : panel
+  }
+  if (overrides.realWeather) {
+    const weather = compile(await readFile(new URL('./components/WeatherPanel.vue', import.meta.url), 'utf8'), modules)
+    modules['./utils/asyncPanel.js'].createAsyncPanel = loader => String(loader).includes('WeatherPanel.vue') ? weather : panel
+  }
+  if (overrides.realNews) {
+    const news = compile(await readFile(new URL('./components/DailyNews.vue', import.meta.url), 'utf8'), modules)
+    modules['./utils/asyncPanel.js'].createAsyncPanel = loader => String(loader).includes('DailyNews.vue') ? news : panel
   }
   modules['./components/MainDashboard.vue'] = compile(await readFile(new URL('./components/MainDashboard.vue', import.meta.url), 'utf8'), modules)
   const component = compile(await readFile(new URL('./InboxWorkspace.vue', import.meta.url), 'utf8'), modules,
-    'navigate, fetchSummaries, loadMoreMail, openMailDetail, closeMailDetail, selectedMail, mailDetailLoading, analyzeSelectedMail, mailInsightResult, mailInsightLoading, enableNotifications, remindersEnabled, reminderSettingBusy, markMailRead, mailPlanRevision, selectMailView')
+    'navigate, fetchSummaries, loadMoreMail, openMailDetail, closeMailDetail, selectedMail, mailDetailLoading, analyzeSelectedMail, mailInsightResult, mailInsightLoading, enableNotifications, remindersEnabled, reminderSettingBusy, markMailRead, mailPlanRevision, selectMailView, selectMailChannel, clearInbox, refreshMailbox')
   const app = Vue.createApp(component, overrides.props || {})
   const vm = app.mount('#root')
   await tick()
@@ -133,7 +153,7 @@ test('language switch updates the dashboard and mail interface without translati
     await tick()
     assert.equal(document.documentElement.lang, 'en-US')
     assert.equal(localStorage.getItem(i18n.LANGUAGE_STORAGE_KEY), 'en-US')
-    assert.match(document.querySelector('.dashboard-shell').textContent, /Coding practice/i)
+    assert.match(document.querySelector('.dashboard-shell').textContent, /News brief/i)
     assert.match(document.querySelector('.dashboard-shell').textContent, /Job applications/i)
     assert.ok(philosophyQuotes.englishPhilosophyQuotes.some(quote =>
       document.querySelector('.quote-block h1').textContent.includes(quote.text)
@@ -156,7 +176,7 @@ test('language switch updates the dashboard and mail interface without translati
     const callsBeforeReturn = context.calls.length
     document.querySelector('.dashboard-language button').click()
     await tick()
-    assert.match(document.querySelector('.dashboard-shell').textContent, /刷题进度与熟练度/)
+    assert.match(document.querySelector('.dashboard-shell').textContent, /新闻简报/)
     assert.ok(philosophyQuotes.chinesePhilosophyQuotes.some(quote => document.querySelector('.quote-block h1').textContent.includes(quote.text)))
     assert.equal(context.calls.length, callsBeforeReturn)
   } finally { context.cleanup(); i18n.setLocale('zh-CN') }
@@ -167,6 +187,8 @@ test('phone navigation hides local administration and mail refresh never calls O
   try {
     assert.equal(document.querySelector('.credentials-shortcut'), null)
     assert.equal(document.querySelector('.mobile-entry'), null)
+    assert.equal(document.querySelector('.operations-entry'), null)
+    assert.equal(document.querySelectorAll('.more-grid button').length, 3)
     assert.equal(document.querySelector('.today-strip').textContent.includes('运行状态与备份'), false)
     for (const route of ['credentials', 'operations', 'mobile-connection']) { context.vm.navigate(route); await tick(); assert.ok(document.querySelector('.dashboard-shell')) }
     context.vm.navigate('mail'); await tick()
@@ -175,6 +197,25 @@ test('phone navigation hides local administration and mail refresh never calls O
     assert.equal(document.querySelector('.mail-source-notice'), null)
     assert.match(document.querySelector('.mail-sync-status').textContent, /邮件采集在电脑运行/)
     assert.ok(context.calls.some(call => call.url === '/api/mails/summaries'))
+  } finally { context.cleanup() }
+})
+
+test('mobile dashboard links directly to calendar and watch, with working shortcuts in More', async () => {
+  const context = await mountWorkspace({ props: { mobile: true } })
+  try {
+    for (const [button, page] of [['calendar-entry', 'calendar'], ['watch-widget', 'watch-center']]) {
+      document.querySelector('.widget-grid .' + button).click(); await tick()
+      assert.equal(document.querySelector('.workspace-shell').dataset.page, page)
+      document.querySelector('.home-button').click(); await tick()
+    }
+    for (const [button, view] of [['starred-entry', 'STARRED'], ['snoozed-entry', 'SNOOZED']]) {
+      document.querySelector('.more-grid .' + button).click(); await tick()
+      const { params } = context.calls.filter(call => call.url === '/api/mails/summaries').at(-1).config
+      assert.equal(params.view, view)
+      document.querySelector('.home-button').click(); await tick()
+    }
+    document.querySelector('.more-grid .today-entry').click(); await tick()
+    assert.equal(document.querySelector('.workspace-shell').dataset.page, 'today')
   } finally { context.cleanup() }
 })
 
@@ -218,6 +259,287 @@ test('failed local read keeps planner and detail unchanged', async () => {
   } finally { context.cleanup() }
 })
 
+test('eight dashboard shortcuts precede More without eager loading or a quick task field', async () => {
+  const context = await mountWorkspace()
+  try {
+    const grid = document.querySelector('.widget-grid')
+    assert.equal(grid.querySelectorAll('.widget').length, 8)
+    assert.equal(document.querySelector('.quick-task'), null)
+    for (const cls of ['career-entry', 'stocks-entry', 'hotspot-widget', 'calendar-entry', 'watch-widget']) {
+      assert.ok(grid.querySelector('.' + cls))
+      assert.equal(document.querySelectorAll('.' + cls).length, 1)
+    }
+    for (const key of ['mail', 'weather', 'task']) assert.ok(grid.querySelector('.' + key + '-widget'))
+    assert.equal(grid.querySelector('.mail-widget strong').textContent, '25')
+    assert.equal(grid.querySelector('.task-widget strong').textContent, '12')
+    assert.equal(grid.querySelector('.today-strip b').textContent, '2')
+    assert.match(grid.querySelector('.overdue').textContent, /4/)
+    const more = document.querySelector('.more-menu')
+    assert.equal(more.open, false)
+    const before = context.calls.length
+    // jsdom lacks the native dialog methods.
+    more.showModal = () => { more.open = true }
+    more.close = () => { more.open = false }
+    assert.equal(grid.children.length, 8)
+    assert.equal(grid.querySelector('.hub-button'), null)
+    document.querySelector('.dashboard-controls .hub-button').click(); await tick()
+    assert.equal(more.open, true)
+    assert.equal(more.querySelectorAll('nav button').length, 3)
+    assert.equal(context.calls.length, before)
+    more.querySelector('.dismiss').click(); await tick()
+    assert.equal(more.open, false)
+    grid.querySelector('.today-strip').click(); await tick()
+    assert.match(document.querySelector('.page-identity').textContent, /今日安排/)
+  } finally { context.cleanup() }
+})
+
+function generatedBrief() {
+  return { state: 'READY', completed: 4, total: 4, report: {
+    date: new Date().toISOString().slice(0, 10), zone: 'UTC', weatherAvailable: true,
+    generatedAt: new Date().toISOString(), scanned: 10, lines: [
+      { group: 'TODAY', text: '今天提交项目草稿。', taskId: 'b', mailId: 15, title: 'Draft' },
+      { group: 'MAIL', text: '课程有调整，周三到 308 教室上课。', mailId: 14, title: 'Room change' },
+      { group: 'WEATHER', text: '傍晚降温，出门带外套。' },
+      { group: 'REVIEW', text: '最新的学术周报发布，无需回复。', mailId: 16, title: 'News' }
+    ]
+  } }
+}
+
+test('brief opens the precomputed report on mobile with exact task and email links, without starting AI', async () => {
+  const path = '/api/mails/daily-brief/analysis'
+  const context = await mountWorkspace({
+    realBrief: true, props: { mobile: true },
+    tasks: [{ id: 'a', text: 'Draft', notes: 'Wrong record' }, { id: 'b', text: 'Draft', notes: 'Presentation slides' }],
+    post: url => url === path ? { data: generatedBrief() } : undefined
+  })
+  try {
+    document.querySelector('.brief-entry').click(); await tick()
+    const brief = document.querySelector('.brief')
+    assert.deepEqual(context.calls.filter(c => c.url === path).map(c => c.body), [{}])
+    assert.equal(brief.querySelectorAll('li').length, 3)
+    assert.match(brief.textContent, /308/)
+    assert.match(brief.textContent, /出门带外套/)
+    assert.doesNotMatch(brief.textContent, /学术周报/)
+    brief.querySelector('.more').click(); await tick()
+    assert.match(brief.textContent, /学术周报/)
+    brief.querySelector('.task-link').click(); await tick()
+    assert.match(brief.textContent, /Presentation slides/)
+    assert.doesNotMatch(brief.textContent, /Wrong record/)
+    for (const [index, id] of [15, 14, 16].entries()) {
+      brief.querySelectorAll('.mail-link')[index].click(); await tick()
+      assert.equal(context.vm.selectedMail.id, id)
+      context.vm.closeMailDetail(); await tick()
+    }
+    assert.equal(context.calls.filter(c => c.method === 'patch').length, 0)
+    assert.equal(context.calls.filter(c => c.url === path).length, 1)
+    i18n.setLocale('en-US'); await tick()
+    assert.match(brief.textContent, /Open original email/)
+    assert.match(brief.textContent, /课程有调整/)
+    brief.querySelector('.refresh').click(); await tick()
+    assert.deepEqual(context.calls.filter(c => c.url === path).at(-1).body, { refresh: true })
+    brief.querySelector('.WEATHER .links button').click(); await tick()
+    assert.equal(document.querySelector('.brief'), null)
+  } finally { context.cleanup(); i18n.setLocale('zh-CN') }
+})
+
+test('retaining and immediately removing a brief item only changes the current issue', async () => {
+  const reply = deferred()
+  const initial = generatedBrief()
+  const issue = initial.report.issue = '2026-12-12'
+  const context = await mountWorkspace({ realBrief: true, post: (url, body) => {
+    if (body.action === 'DELETE') return reply.promise
+    if (body.action === 'KEEP') initial.report.lines[1].keptOn = issue
+    return { data: structuredClone(initial) }
+  } })
+  try {
+    context.vm.navigate('brief'); await tick()
+    const brief = document.querySelector('.brief')
+    assert.equal(brief.querySelectorAll('.keep').length, 3)
+    assert.equal(brief.querySelectorAll('.remove').length, 3)
+    brief.querySelector('.MAIL .keep').click(); await tick()
+    assert.match(brief.querySelector('.MAIL .kept').textContent, /已保留/)
+    brief.querySelector('.MAIL .remove').click(); await tick()
+    assert.doesNotMatch(brief.textContent, /308/)
+    assert.equal(brief.querySelectorAll('li').length, 2)
+    initial.report.lines.splice(1,1)
+    reply.resolve({ data: initial }); await tick()
+    assert.doesNotMatch(brief.textContent, /308/)
+    assert.deepEqual(context.calls.filter(c => c.method === 'post').map(c => c.body),
+      [{}, { action: 'KEEP', itemId: 'mail-14', issue }, { action: 'DELETE', itemId: 'mail-14', issue }])
+    assert.equal(context.calls.filter(c => ['patch','delete','put'].includes(c.method)).length, 0)
+  } finally { context.cleanup() }
+})
+
+test('a stale issue cannot remove an item from a newer brief', async () => {
+  const data = generatedBrief()
+  data.report.issue = '2026-12-12'
+  const context = await mountWorkspace({ realBrief: true, post: (url, body) => {
+    if (body.action) return Promise.reject({ response: { status: 409 } })
+    return { data }
+  } })
+  try {
+    context.vm.navigate('brief'); await tick()
+    const brief = document.querySelector('.brief')
+    brief.querySelector('.WEATHER .remove').click(); await tick()
+    assert.match(brief.textContent, /已换期/)
+    assert.match(brief.textContent, /出门带外套/)
+  } finally { context.cleanup() }
+})
+
+test('brief never substitutes raw task lists for unfinished AI analysis', async () => {
+  const context = await mountWorkspace({ realBrief: true, tasks: [{ id: 'a', text: 'Unprocessed' }],
+    post: () => ({ data: { state: 'BUILDING', completed: 3, total: 9, report: null } }) })
+  try {
+    context.vm.navigate('brief'); await tick()
+    const brief = document.querySelector('.brief')
+    assert.match(brief.textContent, /3 \/ 9/)
+    assert.doesNotMatch(brief.textContent, /Unprocessed/)
+    assert.equal(brief.querySelector('article'), null)
+    assert.ok(brief.querySelector('.refresh').disabled)
+  } finally { context.cleanup() }
+})
+
+test('an update failure keeps the previous report clearly labelled', async () => {
+  const context = await mountWorkspace({ realBrief: true, post: () => ({ data: { ...generatedBrief(), state: 'FAILED' } }) })
+  try {
+    context.vm.navigate('brief'); await tick()
+    const brief = document.querySelector('.brief')
+    assert.match(brief.textContent, /上次生成/)
+    assert.match(brief.textContent, /308/)
+    assert.match(brief.textContent, /自动重试/)
+  } finally { context.cleanup() }
+})
+
+test('home shortcuts clear old searches, avoid hidden Outlook calls and allow explicit refresh', async () => {
+  const context = await mountWorkspace()
+  try {
+    const poll = async () => { for (const fn of context.timers.values()) fn(); await tick() }
+    await poll()
+    assert.equal(context.calls.some(c => c.url.startsWith('/api/outlook/')), false)
+    for (const [index, view] of ['STARRED','SNOOZED','INBOX'].entries()) {
+      const button = index === 2 ? document.querySelector('.mail-widget') : document.querySelectorAll('.mail-overview .card-actions button')[index]
+      button.click(); await tick()
+      const { params } = context.calls.filter(c => c.url === '/api/mails/summaries').at(-1).config
+      assert.equal(params.view, view)
+      assert.equal(params.hours, 120)
+      assert.equal(params.q, undefined)
+      assert.equal(params.starred, undefined)
+      assert.equal(params.source, undefined)
+      assert.ok(context.calls.some(c => c.url === '/api/outlook/status'))
+      assert.ok(!context.calls.some(c => c.method === 'post'))
+      if (index === 2) break
+      context.vm.selectMailChannel('GMAIL'); await tick()
+      const search = document.querySelector('.mail-search input[maxlength="200"]')
+      search.value = 'sample'
+      search.dispatchEvent(new window.Event('input'))
+      const hours = document.querySelector('.mail-search select')
+      hours.value = '24'
+      hours.dispatchEvent(new window.Event('change')); await tick()
+      assert.equal(context.calls.filter(c => c.url === '/api/mails/summaries').at(-1).config.params.hours, 24)
+      document.querySelector('.mail-search input[type="checkbox"]').click(); await tick()
+      assert.equal(context.calls.filter(c => c.url === '/api/mails/summaries').at(-1).config.params.starred, true)
+      const statuses = context.calls.filter(c => c.url === '/api/outlook/status').length
+      await poll()
+      assert.equal(context.calls.filter(c => c.url === '/api/outlook/status').length, statuses)
+      context.vm.navigate('home'); await tick()
+    }
+    await context.vm.refreshMailbox()
+    assert.equal(context.calls.filter(c => c.url.endsWith('/retry')).length, 3)
+  } finally { context.cleanup() }
+})
+
+test('tasks card still opens the task form, preserves failed drafts and ignores repeated submissions', async () => {
+  const pending = deferred()
+  let attempt = 0
+  const context = await mountWorkspace({ realTasks: true, post: url => url === '/api/tasks' ? (++attempt === 1 ? pending.promise : { data: {} }) : undefined })
+  try {
+    document.querySelector('.task-widget').click(); await tick()
+    const input = document.querySelector('.task-form input')
+    input.value = '  Review the example  '
+    input.dispatchEvent(new window.Event('input'))
+    input.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }))
+    await tick()
+    const submit = () => document.querySelector('.task-form').dispatchEvent(new window.Event('submit', { cancelable: true }))
+    submit(); submit(); await tick()
+    assert.equal(attempt, 1)
+    assert.ok(!context.calls.some(c => c.url.includes('/focus')))
+    assert.deepEqual(context.calls.find(c => c.url === '/api/tasks').body, { text: 'Review the example', priority: 'NORMAL', dueAt: null, notes: '' })
+    pending.reject(new Error('offline')); await tick()
+    assert.ok(context.messages.some(m => m.type === 'error'))
+    assert.match(document.querySelector('.task-form input').value, /Review the example/)
+    submit(); await tick()
+    assert.equal(attempt, 2)
+    assert.equal(document.querySelector('.task-form input').value, '')
+  } finally { context.cleanup() }
+})
+
+test('weather respects saved city, refreshes on demand and starts local AI only on request', async () => {
+  const geo = Object.getOwnPropertyDescriptor(navigator, 'geolocation')
+  let locations = 0
+  Object.defineProperty(navigator, 'geolocation', { configurable: true, value: { getCurrentPosition() { locations++ } } })
+  const context = await mountWorkspace({
+    realWeather: true,
+    get: url => url === '/api/dashboard/preferences' ? { data: { weatherLocation: 'toronto', mailBlockAd: 'true' } } : undefined,
+    post: url => url === '/api/dashboard/weather/analysis' ? { data: { summary: 'sample' } } : undefined
+  })
+  try {
+    assert.equal(locations, 0)
+    assert.equal(context.calls.filter(c => c.url === '/api/mails/revision').at(-1).config.params.excludeAd, true)
+    assert.equal(context.calls.filter(c => c.method === 'put').length, 0)
+    document.querySelector('.weather-widget').click(); await tick()
+    assert.equal(document.querySelector('.location-actions select').value, 'toronto')
+    assert.equal(context.calls.filter(c => c.method === 'post').length, 0)
+    document.querySelector('.rain-action').click(); await tick()
+    assert.match(document.querySelector('.analysis-summary').textContent, /sample/)
+    document.querySelector('.location-actions button:nth-of-type(2)').click(); await tick()
+    assert.equal(context.calls.filter(c => c.url === '/api/dashboard/weather').length, 2)
+    assert.equal(context.calls.filter(c => c.method === 'post').length, 1)
+    assert.match(document.querySelector('.analysis-summary').textContent, /sample/)
+    assert.doesNotMatch(document.querySelector('.current-weather').textContent, /NaN|undefined/)
+  } finally {
+    context.cleanup()
+    if (geo) Object.defineProperty(navigator,'geolocation',geo)
+    else delete navigator.geolocation
+  }
+})
+
+test('an old forecast is marked, a failed city change never presents data from the previous city', async () => {
+  let attempts = 0
+  const context = await mountWorkspace({
+    realWeather: true,
+    get(url) {
+      if (url !== '/api/dashboard/weather') return
+      if (++attempts > 1) return Promise.reject(new Error('offline'))
+      return { data: { timezone:'UTC', current:{ time:'2000-01-01T14:00', temperature_2m:21 }, hourly:{ time:[] } } }
+    }
+  })
+  try {
+    assert.match(document.querySelector('.weather-widget').textContent, /上次天气/)
+    document.querySelector('.weather-widget').click(); await tick()
+    assert.match(document.querySelector('.weather-hero').textContent, /上次天气/)
+    const city = document.querySelector('.location-actions select')
+    city.value = 'beijing'
+    city.dispatchEvent(new window.Event('change')); await tick()
+    assert.match(document.querySelector('.weather-hero').textContent, /天气数据暂不可用/)
+    assert.equal(document.querySelector('.current-temp'), null)
+    assert.equal(document.querySelector('.rain-action'), null)
+  } finally { context.cleanup() }
+})
+
+test('a delayed preference response never starts weather on an unrelated page', async () => {
+  const prefs = deferred()
+  const context = await mountWorkspace({ get: url => url === '/api/dashboard/preferences' ? prefs.promise : undefined })
+  try {
+    context.vm.navigate('news-brief'); await tick()
+    prefs.resolve({data:{}}); await tick()
+    for (const fn of context.timers.values()) fn()
+    await tick()
+    assert.ok(!context.calls.some(c => c.url === '/api/dashboard/weather'))
+    context.vm.navigate('home'); await tick()
+    assert.equal(context.calls.filter(c => c.url === '/api/dashboard/weather').length, 1)
+  } finally { context.cleanup() }
+})
+
 test('home loads lightweight counts/weather without full news/watch lists or weather AI', async () => {
   const context = await mountWorkspace()
   try {
@@ -226,29 +548,6 @@ test('home loads lightweight counts/weather without full news/watch lists or wea
     assert.ok(context.calls.some(call => call.url === '/api/dashboard/weather'))
     for (const path of ['/api/mails/summaries', '/api/dashboard/us-news', '/api/dashboard/trends', '/api/dashboard/watch', '/api/dashboard/weather/analysis'])
       assert.equal(context.calls.some(call => call.url === path), false, 'home must defer ' + path)
-  } finally { context.cleanup() }
-})
-
-test('dashboard has eight destinations, a separate More dialog and direct mail filters', async () => {
-  const context = await mountWorkspace()
-  try {
-    const cards = document.querySelectorAll('.widget-grid > .widget')
-    const expected = ['mail-overview', 'weather-widget', 'task-card', 'calendar-entry',
-      'career-entry', 'stocks-entry', 'hotspot-widget', 'watch-widget']
-    assert.equal(cards.length, expected.length)
-    expected.forEach((name, index) => assert.ok(cards[index].classList.contains(name), name))
-    const trigger = document.querySelector('.dashboard-controls .hub-button')
-    const dialog = document.querySelector('dialog.more-menu')
-    assert.equal(trigger.getAttribute('aria-controls'), dialog.id)
-    assert.ok(dialog.querySelector('.operations-entry'))
-    for (const [index, view] of ['STARRED', 'SNOOZED'].entries()) {
-      document.querySelectorAll('.mail-overview .card-actions button')[index].click()
-      await tick()
-      const request = context.calls.findLast(call => call.url === '/api/mails/summaries')
-      assert.equal(request.config.params.view, view)
-      document.querySelector('.home-button').click()
-      await tick()
-    }
   } finally { context.cleanup() }
 })
 
@@ -296,59 +595,31 @@ test('career home entry opens the job application workspace and returns using ma
   } finally { context.cleanup() }
 })
 
-test('focus home entry opens the timer workspace and returns using main menu', async () => {
-  const context = await mountWorkspace()
+test('home news button shows separate precomputed editions with body text and safe links', async () => {
+  const path = '/api/dashboard/news-brief'
+  const generated = '2026-12-12T14:00:00Z'
+  const item = { source: 'Source', url: 'https://example.org/story', ai: true, published:generated }
+  const data = { updating:false, zh:{ generated,items:[{ ...item,title:'中文标题',summary:'明日上午七点从北岸开船。' }] },
+    en:{generated,items:[{ ...item,title:'Ferry service',summary:'Boats depart at seven.',url:'javascript:alert(1)' }]} }
+  const context=await mountWorkspace({ realNews:true, get:url=>url===path ? {data} : undefined })
   try {
-    document.querySelector('.focus-entry').click(); await tick()
-    assert.equal(document.querySelector('.page-identity strong').textContent, '专注与每周复盘')
-    assert.ok(document.querySelector('.child-panel'))
-    document.querySelector('.home-button').click(); await tick()
-    assert.ok(document.querySelector('.focus-entry'))
-    assert.equal(document.querySelector('.workspace-header'), null)
+    assert.equal(document.querySelector('.focus-entry,.practice-entry'),null)
+    assert.equal(document.querySelector('.news-entry').closest('details'),null)
+    document.querySelector('.news-entry').click(); await tick()
+    assert.match(document.querySelector('.digest article').textContent,/北岸/)
+    assert.equal(document.querySelector('.digest a').href,item.url)
+    document.querySelector('.digest nav button:last-child').click(); await tick()
+    assert.match(document.querySelector('.digest article').textContent,/Boats depart/)
+    assert.doesNotMatch(document.querySelector('.digest').textContent,/北岸/)
+    assert.equal(document.querySelector('.digest a'),null)
+    assert.equal(context.calls.filter(c=>c.url===path).length,1)
   } finally { context.cleanup() }
 })
 
-function focusSnapshot() {
-  const now = Date.now(), today = focusTime.localDay(now, Intl.DateTimeFormat().resolvedOptions().timeZone)
-  return { serverNow: now, today, daily: { EFFECTIVE: 0, INEFFECTIVE: 0 }, historyDays: [], active: { id: 'session-0', category: 'INEFFECTIVE', leaseUntil: now + 45000 } }
-}
 function enter(target = window, options = {}) { return target.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true, ...options })) }
 
-test('one Enter owner switches on home and other pages, shares Focus state, and detaches on workspace exit', async () => {
-  const state = focusSnapshot(); let writes = 0
-  const context = await mountWorkspace({ realFocus: true,
-    get: url => url === '/api/focus' ? { data: structuredClone(state) } : undefined,
-    post(url, body) {
-      if (url !== '/api/focus/switch') return
-      assert.equal(body.id, state.active.id)
-      state.active.category = state.active.category === 'EFFECTIVE' ? 'INEFFECTIVE' : 'EFFECTIVE'
-      state.active.id = `session-${++writes}`
-      return { data: structuredClone(state) }
-    }
-  })
-  try {
-    assert.equal(context.calls.some(call => call.url.startsWith('/api/focus')), false, 'Startup makes no extra timer request')
-    for (const route of ['home', 'mail', 'tasks', 'calendar', 'practice', 'stocks', 'focus', 'home']) {
-      context.vm.navigate(route); await tick()
-      const before = writes
-      assert.equal(enter(), false); await tick()
-      assert.equal(writes, before + 1, `Exactly one switch on ${route}`)
-      if (route === 'focus') assert.equal(document.querySelector('.focus-center').dataset.focusState, state.active.category)
-      else {
-        assert.match(document.querySelector('.focus-shortcut-notice').textContent, /已切换为/)
-        assert.ok(document.querySelector('.focus-shortcut-notice').classList.contains(state.active.category.toLowerCase()))
-      }
-    }
-    i18n.setLocale('en-US'); await tick()
-    assert.match(document.querySelector('.focus-shortcut-notice').textContent, /Switched to/)
-    assert.equal(context.calls.filter(call => call.method === 'get' && call.url === '/api/focus').length, 2, 'Only initial shortcut and focus mount fetch records')
-  } finally { context.cleanup(); i18n.setLocale('zh-CN') }
-  enter(); await tick(); assert.equal(writes, 8)
-})
-
-test('app shortcut preserves text entry, IME, normal controls, mail-card Enter, dialogs and standby', async () => {
-  const state = focusSnapshot(); let writes = 0
-  const context = await mountWorkspace({ get: url => url === '/api/focus' ? { data: state } : undefined, post: url => url === '/api/focus/switch' ? (writes++, { data: state }) : undefined })
+test('Enter no longer starts focus and still opens a mail card', async () => {
+  const context = await mountWorkspace()
   const holder = document.createElement('div'); document.body.append(holder)
   try {
     for (const markup of ['<input>', '<textarea></textarea>', '<select></select>', '<button>Action</button>', '<a href="#">Link</a>', '<div contenteditable="true"><span>Text</span></div>', '<div role="combobox">Choose</div>', '<article tabindex="0">Open</article>', '<details><summary>Expand</summary></details>']) {
@@ -364,49 +635,11 @@ test('app shortcut preserves text entry, IME, normal controls, mail-card Enter, 
     enter(document.querySelector('.mail-card')); await tick()
     assert.ok(document.querySelector('.mail-detail-sheet'), 'Mail-card Enter keeps its original action')
     enter(); await tick()
-    assert.equal(writes, 0)
     assert.equal(context.calls.some(call => call.url.startsWith('/api/focus')), false)
     context.vm.closeMailDetail(); await tick()
     holder.innerHTML = '<div style="display:none"><section role="dialog">Hidden dialog</section></div>'
-    enter(); await tick(); assert.equal(writes, 1, 'Hidden retained dialogs do not block the shortcut')
+    enter(); await tick(); assert.equal(context.calls.some(c=>c.url.startsWith('/api/focus')),false)
   } finally { holder.remove(); document.querySelector('#root').removeAttribute('inert'); context.cleanup() }
-})
-
-test('pending lazy focus read blocks a second Enter and late read after workspace exit cannot switch', async () => {
-  const pending = deferred()
-  const context = await mountWorkspace({ get: url => url === '/api/focus' ? pending.promise : undefined })
-  enter(); enter(); await tick()
-  assert.equal(context.calls.filter(call => call.url === '/api/focus').length, 1)
-  assert.match(document.querySelector('.focus-shortcut-notice').textContent, /正在切换/)
-  context.cleanup()
-  pending.resolve({ data: focusSnapshot() }); await tick()
-  assert.equal(context.calls.some(call => call.url === '/api/focus/switch'), false)
-  assert.equal(document.querySelector('.focus-shortcut-notice'), null)
-})
-
-test('standby during a lazy read clears its pending notice without sending a switch', async () => {
-  const pending = deferred()
-  const context = await mountWorkspace({ get: url => url === '/api/focus' ? pending.promise : undefined })
-  try {
-    enter(); await tick()
-    assert.ok(document.querySelector('.focus-shortcut-notice'))
-    document.querySelector('#root').setAttribute('inert', '')
-    pending.resolve({ data: focusSnapshot() }); await tick()
-    assert.equal(context.calls.some(call => call.url === '/api/focus/switch'), false)
-    assert.equal(document.querySelector('.focus-shortcut-notice'), null)
-  } finally { document.querySelector('#root').removeAttribute('inert'); context.cleanup() }
-})
-
-test('practice home entry opens the practice workspace and returns using main menu', async () => {
-  const context = await mountWorkspace()
-  try {
-    document.querySelector('.practice-entry').click(); await tick()
-    assert.equal(document.querySelector('.page-identity strong').textContent, '刷题进度与熟练度')
-    assert.ok(document.querySelector('.child-panel'))
-    document.querySelector('.home-button').click(); await tick()
-    assert.ok(document.querySelector('.practice-entry'))
-    assert.equal(document.querySelector('.workspace-header'), null)
-  } finally { context.cleanup() }
 })
 
 test('mail load-more requests page 1 and appends without discarding the first page', async () => {
@@ -601,5 +834,43 @@ test('backup restore waits for confirmation and submits the locked validated pay
     assert.equal(requests[0].body.id, 'approved')
     assert.equal(context.vm.busy.restore, false)
     assert.equal(context.vm.preview, null)
+  } finally { context.cleanup() }
+})
+
+for (const channel of ['ALL','GMAIL','QQMAIL','OUTLOOK']) {
+  test('clear inbox snapshots every page for ' + channel, async () => {
+    const context = await mountWorkspace({
+      confirm: async message => { assert.match(message, /101/) },
+      get(url, {params}) {
+        if (url === '/api/mails/revision') return { data: {totalElements:101,version:'stable'} }
+        if (url === '/api/mails/summaries' && params.size === 100) {
+          assert.equal(params.source,channel === 'ALL' ? undefined : channel)
+          assert.equal(params.view,'INBOX')
+          return {data:{ content:Array.from({length:params.page ? 1 : 100},(_,i)=>mail(params.page*100+i+1)) }}
+        }
+      },
+      post: () => ({data:{connected:true}})
+    })
+    try {
+      context.vm.navigate('mail'); await tick()
+      context.vm.selectMailChannel(channel); await tick()
+      await context.vm.refreshMailbox()
+      const retries=context.calls.filter(c=>c.url.endsWith('/retry'))
+      assert.deepEqual(retries.map(c=>c.url.split('/')[4]),channel==='ALL'?['GMAIL','QQMAIL','OUTLOOK']:[channel])
+      await context.vm.clearInbox()
+      const writes=context.calls.filter(c=>c.method==='patch')
+      assert.equal(new Set(writes.map(c=>c.url)).size,101)
+      assert.ok(writes.every(c=>c.body.value===true && c.url.endsWith('/read')))
+    } finally { context.cleanup() }
+  })
+}
+test('cancel bulk removal leaves every page intact', async () => {
+  let prompted=false
+  const context=await mountWorkspace({confirm:async()=>{prompted=true;throw 'cancel'},get:(url,{params})=>url==='/api/mails/summaries' && params.size===100 ? {data:{content:Array.from({length:25},(_,n)=>mail(n+1))}} : undefined})
+  try {
+    context.vm.navigate('mail');await tick()
+    await context.vm.clearInbox()
+    assert.ok(prompted)
+    assert.equal(context.calls.some(c=>c.method==='patch'),false)
   } finally { context.cleanup() }
 })

@@ -5,28 +5,31 @@
         <div>
           <span class="section-label">LIVE LOCAL WEATHER</span>
           <h2>{{ t(weather.location) }}</h2>
-          <p class="location-note"><span>●</span>{{ weather.located ? t('已使用设备定位') : t('定位不可用时默认使用滑铁卢') }}</p>
+          <p class="location-note"><span>●</span>{{ weather.located ? t('已使用设备定位') : t('使用已选择的城市') }}</p>
         </div>
         <div class="location-actions">
           <button type="button" :disabled="locating" @click="$emit('request-location')">{{ locating ? t('定位中…') : t('⌖ 使用当前位置') }}</button>
-          <select :value="locationKey" @change="$emit('location-change', $event.target.value)">
+          <button type="button" :disabled="weather.loading || locating || analysisLoading" @click="$emit('refresh')">{{ t('刷新天气') }}</button>
+          <select :value="locationKey" :disabled="locating" :aria-label="t('天气城市')" @change="$emit('location-change', $event.target.value)">
             <option v-for="location in locations" :key="location.key" :value="location.key">{{ t(location.name) }}</option>
           </select>
         </div>
       </div>
       <div v-if="weather.loading" class="weather-loading">{{ t('正在读取天气…') }}</div>
+      <div v-else-if="weather.temperature == null" class="weather-loading">{{ t('天气数据暂不可用') }}</div>
       <div v-else class="current-weather">
         <span class="current-icon">{{ weather.icon }}</span>
         <div class="current-temp"><strong>{{ weather.temperature }}°</strong><span>{{ t(weather.label) }}</span></div>
         <div class="weather-facts">
-          <div><span>{{ t('体感温度') }}</span><b>{{ weather.feelsLike }}°</b></div>
-          <div><span>{{ t('相对湿度') }}</span><b>{{ weather.humidity }}%</b></div>
-          <div><span>{{ t('风速') }}</span><b>{{ weather.wind }} km/h</b></div>
+          <div><span>{{ t('体感温度') }}</span><b>{{ weather.feelsLike == null ? '—' : weather.feelsLike + '°' }}</b></div>
+          <div><span>{{ t('相对湿度') }}</span><b>{{ weather.humidity == null ? '—' : weather.humidity + '%' }}</b></div>
+          <div><span>{{ t('风速') }}</span><b>{{ weather.wind == null ? '—' : weather.wind + ' km/h' }}</b></div>
         </div>
       </div>
+      <p v-if="weather.stale" role="status">{{ t('当前显示上次天气') }}</p>
     </div>
 
-    <section class="ai-rain-card">
+    <section v-if="!weather.stale && weather.hourly?.length" class="ai-rain-card">
       <div class="ai-title"><span class="ai-mark">AI</span><div><h3>{{ t('今日剩余时间降雨分析') }}</h3><p>{{ t('本地 Qwen 根据当前时间至 24:00 的逐小时数据分析') }}</p></div></div>
       <div v-if="analysisLoading" class="analysis-loading"><span></span>{{ t('AI 正在判断最可能下雨的时段…') }}</div>
       <template v-else-if="analysis">
@@ -38,7 +41,7 @@
           </div>
         </div>
       </template>
-      <p v-else class="analysis-summary">{{ t('天气读取完成后会自动生成降雨分析。') }}</p>
+      <button v-else type="button" class="rain-action" :disabled="weather.loading || locating" @click="$emit('request-analysis')">{{ t('分析降雨时段') }}</button>
     </section>
 
     <section class="forecast-card">
@@ -79,7 +82,7 @@ const { t } = useI18n()
 import { computed } from 'vue'
 
 const props = defineProps({ weather: { type: Object, required: true }, locations: { type: Array, default: () => [] }, locationKey: { type: String, default: 'waterloo' }, analysis: { type: Object, default: null }, analysisLoading: { type: Boolean, default: false }, locating: { type: Boolean, default: false } })
-defineEmits(['location-change', 'request-location'])
+defineEmits(['location-change', 'request-location', 'request-analysis', 'refresh'])
 
 const chart = computed(() => {
   const hours = props.weather.hourly || []

@@ -6,7 +6,10 @@
         <h2>{{ t('热点中心') }}</h2>
         <p>{{ t('平台趋势与主流媒体分开整理，点击卡片查看完整榜单。') }}</p>
       </div>
+      <div class="news-actions">
+      <button type="button" @click="$emit('navigate','news-brief')">{{ t('新闻简报') }} ↗</button>
       <button type="button" :disabled="loading" @click="$emit('refresh')">{{ loading ? t('更新中…') : t('全部刷新') }}</button>
+      </div>
     </header>
 
     <div class="channel-grid">

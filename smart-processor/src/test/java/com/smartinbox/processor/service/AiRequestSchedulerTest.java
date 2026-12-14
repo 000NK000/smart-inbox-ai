@@ -88,7 +88,8 @@ class AiRequestSchedulerTest {
                     try { release.await(); return key; } finally { active.decrementAndGet(); }
                 })));
             }
-            until(() -> scheduler.status().running() == 2 && scheduler.status().queued() == 1);
+            // A worker is marked running just before it enters the callback.
+            until(() -> active.get() == 2 && scheduler.status().running() == 2 && scheduler.status().queued() == 1);
             assertEquals(2, peak.get()); release.countDown();
             for (var request : requests) request.get(2, TimeUnit.SECONDS);
             assertEquals(2, peak.get());

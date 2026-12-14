@@ -51,6 +51,10 @@ public class EmailCollectorTask {
     @Scheduled(fixedDelay = 120000, initialDelay = 5000)
     public void collectEmails() {
         syncSource("GMAIL");
+    }
+
+    @Scheduled(fixedDelay = 120000, initialDelay = 5000)
+    public void collectQqMail() {
         syncSource("QQMAIL");
     }
 

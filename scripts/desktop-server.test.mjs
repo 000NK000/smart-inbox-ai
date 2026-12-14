@@ -87,24 +87,18 @@ test('desktop identification stays available when the backend is offline and rej
   assert.equal((await invoke('/api/mobile/context', 'GET', { 'sec-fetch-site': 'cross-site' })).code, 403)
 })
 
-test('opening the desktop server starts focus before visiting a page and closing saves its session', async t => {
+test('desktop no longer starts a focus heartbeat', async t => {
   const root = mkdtempSync(join(tmpdir(), 'inbox-desktop-focus-'))
   const calls = []
   const runtime = { snapshot: () => ({ mode: 'active', token: 'local-token' }), middleware: (_req, _res, next) => next() }
   const server = createDesktopServer(root, { runtime, focusOptions: { post: async (path, body) => { calls.push({ path, body }) } } })
   t.after(async () => {
     if (server.listening) await new Promise(resolve => server.close(resolve))
-    await server.focusPresence.close(); await server.mobileAccess.close()
+    await server.mobileAccess.close()
     rmSync(root, { recursive: true, force: true })
   })
   server.listen(0, '127.0.0.1'); await once(server, 'listening')
-  await server.focusPresence.tick()
-  assert.equal(calls.length, 1)
-  assert.equal(calls[0].path, '/api/focus/presence')
-  assert.match(calls[0].body.runtimeId, /^[0-9a-f-]{36}$/)
   await new Promise(resolve => server.close(resolve))
-  await server.focusPresence.close()
-  assert.equal(calls.length, 2)
-  assert.equal(calls[1].path, '/api/focus/presence/stop')
-  assert.equal(calls[1].body.runtimeId, calls[0].body.runtimeId)
+  assert.equal(server.focusPresence, undefined)
+  assert.equal(calls.length, 0)
 })

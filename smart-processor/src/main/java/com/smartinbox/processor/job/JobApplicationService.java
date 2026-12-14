@@ -26,9 +26,14 @@ public class JobApplicationService {
     private final JobApplicationRepository applications; private final JobMailLinkRepository links;
     private final JobMailSuggestionRepository suggestions; private final MailSummaryRepository mails;
     private final JobMailAnalyzer analyzer; private final TaskService tasks; private final ObjectMapper mapper;
-    private final ExecutorService worker=Executors.newSingleThreadExecutor(r->{Thread t=new Thread(r,"job-mail-analysis");t.setDaemon(true);return t;});
+    private static final org.slf4j.Logger log = org.slf4j.LoggerFactory.getLogger(JobApplicationService.class);
+    private final org.springframework.transaction.support.TransactionTemplate transactions;
+    private final ScheduledExecutorService worker=Executors.newSingleThreadScheduledExecutor(r->{Thread t=new Thread(r,"job-mail-analysis");t.setDaemon(true);return t;});
     private final AtomicReference<Progress> progress=new AtomicReference<>(new Progress("IDLE",0,0,0,null));
-    public JobApplicationService(JobApplicationRepository a,JobMailLinkRepository l,JobMailSuggestionRepository s,MailSummaryRepository m,JobMailAnalyzer j,TaskService t,ObjectMapper o){applications=a;links=l;suggestions=s;mails=m;analyzer=j;tasks=t;mapper=o;}
+    public JobApplicationService(JobApplicationRepository a,JobMailLinkRepository l,JobMailSuggestionRepository s,MailSummaryRepository m,JobMailAnalyzer j,TaskService t,ObjectMapper o,
+                                 org.springframework.transaction.PlatformTransactionManager manager){
+        transactions=new org.springframework.transaction.support.TransactionTemplate(manager);
+        applications=a;links=l;suggestions=s;mails=m;analyzer=j;tasks=t;mapper=o;}
 
     @Transactional(readOnly=true) public Overview overview(){
         List<ApplicationView> items=applications.findAllByOrderByUpdatedAtDesc().stream().map(this::view).toList();
@@ -82,14 +87,161 @@ public class JobApplicationService {
     @Transactional public void restoreBackup(List<Definition> definitions,Map<Long,Long> mailIds){for(BackupRow row:backupEntities(definitions)){if(!applications.existsById(row.application().getId()))applications.save(row.application());for(Long oldMail:row.mailIds()){Long mailId=mailIds.get(oldMail);if(mailId==null)continue;String linkId=row.application().getId()+":"+mailId;if(!links.existsById(linkId)){JobMailLink link=new JobMailLink();link.setId(linkId);link.setApplicationId(row.application().getId());link.setMailId(mailId);link.setLinkedAt(System.currentTimeMillis());links.save(link);}}}applications.flush();links.flush();}
     private List<BackupRow> backupEntities(List<Definition> definitions){if(definitions==null||definitions.size()>10000)throw bad("求职申请备份最多包含 10000 条记录");Set<String> ids=new HashSet<>();List<BackupRow> rows=new ArrayList<>();for(Definition d:definitions){if(d==null||d.id()==null||!d.id().matches("[A-Za-z0-9-]{1,80}")||!ids.add(d.id()))throw bad("求职申请备份编号无效或重复");JobApplication value=validated(new Input(d.company(),d.role(),d.stage(),d.result(),d.location(),d.jobUrl(),d.notes(),d.appliedAt(),d.nextActionAt(),null),null);value.setId(d.id());value.setCreatedAt(d.createdAt()==null?System.currentTimeMillis():date(d.createdAt()));value.setUpdatedAt(System.currentTimeMillis());List<Long> linkIds=d.linkedMailIds()==null?List.of():d.linkedMailIds();if(linkIds.size()>50000||linkIds.stream().anyMatch(id->id==null||id<1)||linkIds.stream().distinct().count()!=linkIds.size())throw bad("求职申请关联邮件无效");rows.add(new BackupRow(value,List.copyOf(linkIds)));}return rows;}
 
-    public Progress analyzeNewMail(){
-        Progress current=progress.get(); if("RUNNING".equals(current.status()))return current;
-        var candidates=mails.findAllByCreatedTimeGreaterThanEqualAndSourceInOrderByCreatedTimeDesc(MailWindow.cutoff(),MailWindow.SOURCES).stream().filter(analyzer::likely).limit(100).toList();
-        List<Long> pending=candidates.stream().filter(mail->{var cached=suggestions.findById(mail.getId());return cached.isEmpty()||!MailTaskAnalyzer.fingerprint(mail).equals(cached.get().getFingerprint());}).map(MailSummary::getId).toList();
-        if(pending.isEmpty()){Progress done=new Progress("DONE",0,0,0,Instant.now());progress.set(done);return done;}
-        progress.set(new Progress("RUNNING",pending.size(),0,0,null)); worker.submit(()->runAnalysis(pending)); return progress.get();
+    @org.springframework.context.event.EventListener(org.springframework.boot.context.event.ApplicationReadyEvent.class)
+    public void startReceiptChecks() {
+        worker.scheduleWithFixedDelay(this::checkReceipts, 10, 60, TimeUnit.SECONDS);
     }
-    private void runAnalysis(List<Long> ids){int done=0,failed=0;for(Long id:ids){if(Thread.currentThread().isInterrupted())break;try{MailSummary mail=mails.findById(id).orElse(null);if(mail!=null){String fingerprint=MailTaskAnalyzer.fingerprint(mail);JobMailAnalyzer.Analysis result=analyzer.analyze(mail);JobMailSuggestion saved=suggestions.findById(id).orElseGet(JobMailSuggestion::new);saved.setMailId(id);saved.setFingerprint(fingerprint);saved.setRecruitment(result.recruitment());saved.setCompany(result.company());saved.setRole(result.role());saved.setSuggestedStage(result.stage());saved.setSuggestedResult(result.result());saved.setSummaryChinese(result.summary());saved.setEvidence(result.evidence());saved.setPreparationsJson(mapper.writeValueAsString(result.preparations()));saved.setStatus(result.recruitment()?"OPEN":"IGNORED");saved.setApplicationId(null);saved.setAnalyzedAt(Instant.now());suggestions.saveAndFlush(saved);}}catch(Exception error){failed++;}finally{done++;progress.set(new Progress("RUNNING",ids.size(),done,failed,null));}}progress.set(new Progress(failed==ids.size()?"FAILED":"DONE",ids.size(),done,failed,Instant.now()));}
+
+    // Only the desktop processor does this work. No browser or open Jobs page is required.
+    private Instant lastScan;
+    private final Set<Long> retry = new LinkedHashSet<>();
+
+    void checkReceipts() {
+        try {
+            Instant started = Instant.now();
+            var cutoff = MailWindow.cutoff();
+            var changed = lastScan == null ? cutoff : java.time.LocalDateTime.ofInstant(
+                lastScan.minusSeconds(60), java.time.ZoneId.systemDefault());
+            var pending = new LinkedHashSet<>(retry);
+            pending.addAll(mails.receiptCandidates(cutoff, changed, MailWindow.SOURCES));
+            lastScan = started;
+            for (Long id : pending) {
+                if (Thread.currentThread().isInterrupted()) return;
+                try {
+                    var mail = mails.findById(id).orElse(null);
+                    if (mail != null && !mail.getCreatedTime().isBefore(cutoff) && JobReceipt.candidate(mail))
+                        analyzeOne(mail);
+                    retry.remove(id);
+                } catch (Exception e) {
+                    if (e instanceof InterruptedException) { Thread.currentThread().interrupt(); return; }
+                    retry.add(id);
+                }
+            }
+            if (!retry.isEmpty()) log.warn("Job confirmation checks deferred: {}",retry.size());
+        } catch (RuntimeException e) {
+            lastScan = null;
+            log.warn("Job confirmation scan deferred ({})",e.getClass().getSimpleName());
+        }
+    }
+
+    private boolean pending(MailSummary mail) {
+        var saved = suggestions.findById(mail.getId()).orElse(null);
+        if (saved == null) return true;
+        if (Set.of("APPLIED","DISMISSED").contains(saved.getStatus())) return false;
+        return !MailTaskAnalyzer.fingerprint(mail).equals(saved.getFingerprint());
+    }
+
+    public synchronized Progress analyzeNewMail() {
+        Progress current=progress.get();
+        if ("RUNNING".equals(current.status())) return current;
+        var ids = mails.findAllByCreatedTimeGreaterThanEqualAndSourceInOrderByCreatedTimeDesc(
+                MailWindow.cutoff(),MailWindow.SOURCES).stream().filter(analyzer::likely)
+                .filter(this::pending).limit(100).map(MailSummary::getId).toList();
+        if (ids.isEmpty()) return complete(0,0);
+        progress.set(new Progress("RUNNING",ids.size(),0,0,null));
+        worker.submit(() -> runAnalysis(ids));
+        return progress.get();
+    }
+
+    private Progress complete(int count, int failed) {
+        var done = new Progress(count>0 && failed==count?"FAILED":"DONE",count,count,failed,Instant.now());
+        progress.set(done);
+        return done;
+    }
+
+    private void runAnalysis(List<Long> ids) {
+        int done=0,failed=0;
+        for (Long id:ids) {
+            if (Thread.currentThread().isInterrupted()) return;
+            try {
+                var mail=mails.findById(id).orElse(null);
+                if(mail!=null) analyzeOne(mail);
+            } catch (Exception error) {
+                if (error instanceof InterruptedException) { Thread.currentThread().interrupt(); return; }
+                failed++;
+            }
+            progress.set(new Progress("RUNNING",ids.size(),++done,failed,null));
+        }
+        complete(done,failed);
+    }
+
+    // Serialize manual and background analysis on one worker. Do not hold DB locks during inference.
+    private void analyzeOne(MailSummary mail) throws Exception {
+        if (!pending(mail) || !links.findAllByMailIdOrderByLinkedAtDesc(mail.getId()).isEmpty()) return;
+        String fingerprint = MailTaskAnalyzer.fingerprint(mail);
+        var result = analyzer.analyze(mail);
+        var receipt = JobReceipt.verify(mail,result);
+        String preparations = mapper.writeValueAsString(result.preparations());
+        transactions.executeWithoutResult(tx -> {
+            Long id = mail.getId();
+            var current = mails.findById(id).orElse(null);
+            if (current==null || !fingerprint.equals(MailTaskAnalyzer.fingerprint(current)) || !pending(current)) return;
+            if (!links.findAllByMailIdOrderByLinkedAtDesc(id).isEmpty()) return;
+            var saved=suggestions.findById(id).orElseGet(JobMailSuggestion::new);
+            saved.setMailId(id);
+            saved.setFingerprint(fingerprint);
+            saved.setRecruitment(result.recruitment());
+            saved.setCompany(result.company());
+            saved.setRole(result.role());
+            saved.setSuggestedStage(result.stage());
+            saved.setSuggestedResult(result.result());
+            saved.setSummaryChinese(result.summary());
+            saved.setEvidence(result.evidence());
+            saved.setPreparationsJson(preparations);
+            saved.setStatus(result.recruitment()?"OPEN":"IGNORED");
+            saved.setApplicationId(null);
+            saved.setAnalyzedAt(Instant.now());
+            receipt.ifPresent(value -> attachReceipt(value,saved));
+            suggestions.saveAndFlush(saved);
+        });
+    }
+
+    private Set<String> requisitions(JobApplication item) {
+        var ids = new HashSet<String>();
+        for (var link : links.findAllByApplicationIdOrderByLinkedAtDesc(item.getId())) {
+            mails.findById(link.getMailId()).filter(JobReceipt::candidate)
+                .map(m -> JobReceipt.number(MailTaskAnalyzer.subject(m)+" "+MailTaskAnalyzer.body(m)))
+                .filter(n -> !n.isEmpty()).ifPresent(ids::add);
+        }
+        return ids;
+    }
+
+    private void attachReceipt(JobReceipt receipt, JobMailSuggestion saved) {
+        var exact = new ArrayList<JobApplication>();
+        var similar = new ArrayList<JobApplication>();
+        boolean uncertain = false;
+        for (var existing:applications.findAll()) {
+            if (!JobApplicationMatcher.sameCompany(receipt.company(), existing.getCompany())) continue;
+            var match = receipt.compare(existing, receipt.requisition().isEmpty()?Set.of():requisitions(existing));
+            if (match==JobReceipt.Match.UNCERTAIN) uncertain=true;
+            if (match==JobReceipt.Match.REQUISITION) exact.add(existing);
+            if (match==JobReceipt.Match.SAME) similar.add(existing);
+        }
+        // A requisition is stronger than a title shared by two different postings.
+        var matches = exact.isEmpty() ? similar : exact;
+        if (matches.size()>1 || (exact.isEmpty() && uncertain)) return;
+        JobApplication target = matches.isEmpty() ? null : matches.get(0);
+        if (target==null) {
+            target = validated(new Input(receipt.company(),receipt.role(),"APPLIED",null,receipt.location(),
+                    "","",receipt.appliedAt(),null,null),null);
+            target.setId(UUID.randomUUID().toString());
+            target.setCreatedAt(System.currentTimeMillis());
+        } else {
+            if (target.getLocation().isBlank()) target.setLocation(receipt.location());
+            if (target.getAppliedAt()==null) target.setAppliedAt(receipt.appliedAt());
+            if ("PREPARING".equals(target.getStage())) target.setStage("APPLIED");
+        }
+        touch(target);
+        applications.saveAndFlush(target);
+        var link=new JobMailLink();
+        link.setApplicationId(target.getId());
+        link.setMailId(saved.getMailId());
+        link.setId(target.getId()+":"+link.getMailId());
+        link.setLinkedAt(System.currentTimeMillis());
+        links.saveAndFlush(link);
+        saved.setStatus("APPLIED");
+        saved.setApplicationId(target.getId());
+    }
 
     @Transactional public ApplyResult applySuggestion(Long mailId,ApplyInput input){
         JobMailSuggestion suggestion=suggestions.findById(mailId).orElseThrow(()->bad("招聘邮件建议不存在"));

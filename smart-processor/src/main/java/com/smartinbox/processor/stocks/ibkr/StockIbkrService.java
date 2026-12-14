@@ -28,6 +28,27 @@ public class StockIbkrService {
     private final IbkrMcp mcp;
     private final Clock clock;
     private final Map<String, CachedHistory> historyCache = new LinkedHashMap<>();
+    private final Map<String, CachedHistory> analysisHistoryCache = new LinkedHashMap<>();
+    private volatile long analysisGeneration;
+    private final Object monitorStateLock = new Object();
+    private Map<String, Object> monitorContract;
+    /** Read without acquiring the provider lock, so monitoring status never waits on a network call. */
+    public long monitorConnectionGeneration() { return analysisGeneration; }
+    public boolean saveMonitorState(long generation, java.util.function.BooleanSupplier current, Map<String,Object> value) {
+        synchronized (monitorStateLock) {
+            if (generation != analysisGeneration || !current.getAsBoolean()) return false;
+            store.write("stock-monitor", value);
+            return true;
+        }
+    }
+    private void invalidateMonitor() {
+        synchronized (monitorStateLock) {
+            analysisGeneration++;
+            monitorContract = null;
+            store.delete("stock-monitor");
+        }
+    }
+    public synchronized long priceAnalysisGeneration() { return analysisGeneration; }
     private JsonNode performance;
     private Instant performanceFetchedAt;
 
@@ -62,16 +83,22 @@ public class StockIbkrService {
         catch (IllegalStateException failure) { throw safeFailure(failure); }
         mcp.reset();
         clearHistory();
+        invalidateMonitor();
         store.delete(CACHE_KEY); // A new consent may select a different account.
         store.delete(NAV_CACHE_KEY);
+        store.delete("price-analyses");
+        store.delete("portfolio-strategy");
     }
 
     public synchronized void disconnect() {
         authorization.disconnect();
         mcp.reset();
         clearHistory();
+        invalidateMonitor();
         store.delete(CACHE_KEY);
         store.delete(NAV_CACHE_KEY);
+        store.delete("price-analyses");
+        store.delete("portfolio-strategy");
     }
 
     public synchronized Map<String, Object> fetchPortfolio() {
@@ -165,6 +192,7 @@ public class StockIbkrService {
 
     public synchronized void clearHistory() {
         historyCache.clear();
+        analysisHistoryCache.clear();
         performance = null;
         performanceFetchedAt = null;
     }
@@ -217,6 +245,129 @@ public class StockIbkrService {
 
     private record CachedHistory(Instant at, Map<String, Object> data) {}
 
+    /** Completed-day filtering and statistics are performed by the analysis layer, never by an LLM. */
+    public synchronized Map<String, Object> fetchPriceAnalysisHistory(Map<?, ?> position) {
+        if (!(position.get("contractId") instanceof Number id) || id.longValue() <= 0)
+            throw new IllegalArgumentException("股票合约编号无效");
+        return analysisHistory(id.longValue(), String.valueOf(position.get("symbol")),
+                java.util.Objects.toString(position.get("exchange"), ""),
+                java.util.Objects.toString(position.get("currency"), ""));
+    }
+
+    public synchronized Map<String, Object> fetchWatchPriceAnalysisHistory(String symbol, String exchange) {
+        try {
+            String ticker = symbol.trim().toUpperCase(java.util.Locale.ROOT);
+            String venue = exchange == null ? "" : exchange.trim().toUpperCase(java.util.Locale.ROOT);
+            JsonNode contract = resolveStockContract(ticker, venue);
+            String resolvedVenue = venue.isBlank() ? contract.path("exchange").asText("") : venue;
+            return analysisHistory(contract.path("underlying_contract_id").asLong(), ticker, resolvedVenue,
+                    java.util.Objects.toString(text(contract, "currency", 10), ""));
+        } catch (IllegalStateException failure) { throw safeFailure(failure); }
+    }
+
+    private Map<String, Object> analysisHistory(long contractId, String symbol, String exchange, String currency) {
+        if (!authorization.connected()) throw new IllegalStateException("请先连接 IBKR 再计算价格区间");
+        String key = contractId + ":" + exchange + ":" + currency;
+        CachedHistory cached = analysisHistoryCache.get(key);
+        if (cached != null && cached.at().isAfter(clock.instant().minusSeconds(900))) return new LinkedHashMap<>(cached.data());
+        try {
+            Map<String, Object> args = new LinkedHashMap<>();
+            args.put("contract_id", contractId); args.put("security_type", "STK");
+            args.put("outside_rth", false); args.put("step", "ONE_DAY"); args.put("period", "ONE_YEAR");
+            if (!exchange.isBlank()) args.put("exchange", exchange);
+            JsonNode raw = mcp.call("get_price_history", args);
+            JsonNode dates = raw.path("time"), closes = raw.path("close");
+            if (!raw.path("error").asText("").isBlank() || !dates.isArray() || !closes.isArray()
+                    || dates.size() != closes.size() || dates.size() > 1000) unsupportedData();
+            List<Map<String, Object>> bars = new ArrayList<>();
+            for (int i = 0; i < dates.size(); i++) {
+                Map<String, Object> bar = new LinkedHashMap<>();
+                if (!dates.get(i).isTextual() || dates.get(i).asText().length() > 80) unsupportedData();
+                bar.put("time", dates.get(i).asText()); bar.put("close", decimal(closes.get(i))); bars.add(bar);
+            }
+            Map<String, Object> result = new LinkedHashMap<>();
+            result.put("contractId", contractId); result.put("symbol", symbol);
+            result.put("currency", currency.matches("[A-Z]{3,10}") ? currency : null);
+            result.put("asOf", clock.instant().toString()); result.put("source", "IBKR");
+            result.put("stale", false); result.put("bars", bars);
+            // Keep an absent provider flag unknown. A mixed primitive/nullable nested ternary
+            // unboxes null when this optional field is omitted by real IBKR responses.
+            Object delayed = null;
+            if (raw.path("delayed").isBoolean()) delayed = raw.path("delayed").booleanValue();
+            else if (raw.path("delayed").isNumber()) delayed = raw.path("delayed").doubleValue() != 0;
+            result.put("delayed", delayed);
+            result.put("adjustment", "UNKNOWN");
+            if (analysisHistoryCache.size() >= 128) analysisHistoryCache.remove(analysisHistoryCache.keySet().iterator().next());
+            analysisHistoryCache.put(key, new CachedHistory(clock.instant(), result));
+            return new LinkedHashMap<>(result);
+        } catch (IllegalStateException failure) {
+            if (cached != null && cached.at().isAfter(clock.instant().minusSeconds(86400))) {
+                Map<String, Object> old = new LinkedHashMap<>(cached.data()); old.put("stale", true); return old;
+            }
+            throw safeFailure(failure);
+        }
+    }
+
+    /** Quote-only poll for the explicitly requested US listing. No portfolio or history fetch per tick. */
+    public synchronized Map<String,Object> fetchMonitorQuote(long generation) {
+        if (generation != analysisGeneration) throw new IllegalStateException("IBKR 连接已改变，请重新开启监控。");
+        if (!authorization.connected()) throw new IllegalStateException("IBKR 连接已断开，请重新连接后开启监控。");
+        try {
+            if (monitorContract == null) {
+                JsonNode search = mcp.call("search_contracts", Map.of("query", "MSFT"));
+                List<JsonNode> matches = new ArrayList<>();
+                if (!search.path("results").isArray()) unsupportedData();
+                for (JsonNode row : search.path("results")) {
+                    boolean stock = false;
+                    for (JsonNode section : row.path("sections")) if ("STK".equals(section.path("security_type").asText())) stock = true;
+                    if (stock && "MSFT".equals(row.path("symbol").asText())
+                            && "NASDAQ".equals(row.path("exchange").asText()) && "US".equals(row.path("country_code").asText())
+                            && row.path("description").asText().toUpperCase(java.util.Locale.ROOT).contains("MICROSOFT")) matches.add(row);
+                }
+                if (matches.size() != 1) throw new IllegalStateException("无法唯一核实 MSFT 的美国 NASDAQ 合约，监控已暂停。");
+                JsonNode row = matches.get(0);
+                if (!row.path("underlying_contract_id").isIntegralNumber() || !row.path("underlying_contract_id").canConvertToLong()
+                        || row.path("underlying_contract_id").asLong() <= 0) unsupportedData();
+                // NASDAQ + US + exact issuer/type identify the USD ordinary-share listing, excluding the CAD CDR.
+                if (row.hasNonNull("currency") && !"USD".equals(row.path("currency").asText())) unsupportedData();
+                monitorContract = Map.of("symbol", "MSFT", "exchange", "NASDAQ", "currency", "USD",
+                        "contractId", row.path("underlying_contract_id").asLong(), "name", text(row, "description", 300));
+            }
+            JsonNode raw = mcp.call("get_price_snapshot", Map.of("contract_id", monitorContract.get("contractId"),
+                    "exchange", "NASDAQ", "market_data_names", List.of("last", "bid_ask", "top_status", "change", "prior_close")));
+            Map<String,Object> result = new LinkedHashMap<>(monitorContract);
+            result.put("quote", normalizeMonitorQuote(raw, clock.instant()));
+            return result;
+        } catch (IllegalStateException failure) { throw safeFailure(failure); }
+    }
+
+    static Map<String,Object> normalizeMonitorQuote(JsonNode raw, Instant receivedAt) {
+        if (!raw.isObject()) unsupportedData();
+        JsonNode last = raw.path("last"), bidAsk = raw.path("bid-ask");
+        Map<String,Object> result = new LinkedHashMap<>();
+        result.put("last", positiveQuoteNumber(last.path("price")));
+        result.put("bid", positiveQuoteNumber(bidAsk.path("bid")));
+        result.put("ask", positiveQuoteNumber(bidAsk.path("ask")));
+        Instant quoteTime = null;
+        try { if (last.path("ts").isIntegralNumber() && last.path("ts").canConvertToLong() && last.path("ts").asLong() > 0)
+            quoteTime = Instant.ofEpochSecond(last.path("ts").asLong()); }
+        catch (RuntimeException ignored) { /* Unknown timestamps must not be replaced by local receive time. */ }
+        result.put("quoteTime", quoteTime == null ? null : quoteTime.toString());
+        result.put("receivedAt", receivedAt.toString());
+        result.put("ageSeconds", quoteTime == null ? null : java.time.Duration.between(quoteTime, receivedAt).getSeconds());
+        String status = raw.path("top-status").path("status").asText("").toUpperCase(java.util.Locale.ROOT);
+        result.put("quality", Set.of("REALTIME", "DELAYED").contains(status) ? status : "UNKNOWN");
+        result.put("halted", last.path("halted").isBoolean() ? last.path("halted").booleanValue() : null);
+        result.put("isClose", last.path("is_close").isBoolean() ? last.path("is_close").booleanValue() : null);
+        return result;
+    }
+
+    private static BigDecimal positiveQuoteNumber(JsonNode value) {
+        if (!value.isNumber() || !Double.isFinite(value.doubleValue())) return null;
+        BigDecimal number = value.decimalValue();
+        return number.signum() > 0 ? number : null;
+    }
+
     /** Market-only context: exact stock resolution, selected quote fields, and daily bars. */
     public synchronized Map<String, Object> fetchStockContext(String symbol, String exchange) {
         try { return stockContext(symbol, exchange); }
@@ -229,19 +380,7 @@ public class StockIbkrService {
         if (!ticker.matches("[A-Z0-9][A-Z0-9. /_-]{0,24}") || (!venue.isEmpty() && !venue.matches("[A-Z0-9._-]{1,30}"))) {
             throw new IllegalArgumentException("请输入有效的股票代码和交易所。");
         }
-        JsonNode search = mcp.call("search_contracts", Map.of("query", ticker));
-        if (!search.path("results").isArray()) unsupportedData();
-        List<JsonNode> matches = new ArrayList<>();
-        for (JsonNode row : search.path("results")) {
-            boolean stock = false;
-            for (JsonNode section : row.path("sections")) if ("STK".equals(section.path("security_type").asText())) stock = true;
-            if (stock && ticker.equals(row.path("symbol").asText()) && (venue.isEmpty() || venue.equals("SMART")
-                    || venue.equalsIgnoreCase(row.path("exchange").asText()))) matches.add(row);
-        }
-        if (matches.isEmpty()) throw new IllegalStateException("IBKR 未找到匹配股票。请检查代码和交易所。");
-        if (matches.size() != 1) throw new IllegalStateException("该代码对应多个上市合约，请指定交易所后重试。");
-        JsonNode contract = matches.get(0);
-        if (!contract.path("underlying_contract_id").canConvertToLong() || contract.path("underlying_contract_id").asLong() <= 0) unsupportedData();
+        JsonNode contract = resolveStockContract(ticker, venue);
         long contractId = contract.path("underlying_contract_id").asLong();
         // Prefer the resolved native exchange; SMART is only used when explicitly selected.
         String resolvedVenue = !venue.isEmpty() ? venue : contract.path("exchange").asText("");
@@ -271,6 +410,25 @@ public class StockIbkrService {
         result.put("delayed", history.has("delayed") ? mapper.convertValue(history.get("delayed"), Object.class) : null);
         result.put("message", "行情按 IBKR 返回原样标记；数据缺失时不会补值。asOf 为本次读取时间。");
         return result;
+    }
+
+    private JsonNode resolveStockContract(String ticker, String venue) {
+        if (!ticker.matches("[A-Z0-9][A-Z0-9. /_-]{0,24}") || (!venue.isEmpty() && !venue.matches("[A-Z0-9._-]{1,30}")))
+            throw new IllegalArgumentException("请输入有效的股票代码和交易所。");
+        JsonNode search = mcp.call("search_contracts", Map.of("query", ticker));
+        if (!search.path("results").isArray()) unsupportedData();
+        List<JsonNode> matches = new ArrayList<>();
+        for (JsonNode row : search.path("results")) {
+            boolean stock = false;
+            for (JsonNode section : row.path("sections")) if ("STK".equals(section.path("security_type").asText())) stock = true;
+            if (stock && ticker.equals(row.path("symbol").asText()) && (venue.isEmpty() || venue.equals("SMART")
+                    || venue.equalsIgnoreCase(row.path("exchange").asText()))) matches.add(row);
+        }
+        if (matches.isEmpty()) throw new IllegalStateException("IBKR 未找到匹配股票。请检查代码和交易所。");
+        if (matches.size() != 1) throw new IllegalStateException("该代码对应多个上市合约，请指定交易所后重试。");
+        JsonNode contract = matches.get(0);
+        if (!contract.path("underlying_contract_id").canConvertToLong() || contract.path("underlying_contract_id").asLong() <= 0) unsupportedData();
+        return contract;
     }
 
     static Map<String, Object> normalizePositions(List<JsonNode> rows, Instant retrievedAt) {

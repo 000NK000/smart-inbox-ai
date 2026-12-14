@@ -19,7 +19,7 @@ import org.springframework.stereotype.Service;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.*;
 import java.util.*;
-import java.util.stream.Collectors;
+
 
 @Service
 public class ImapEmailService implements EmailService {
@@ -173,13 +173,13 @@ public class ImapEmailService implements EmailService {
         fetchSource("QQMAIL");
     }
 
-    private PendingMailIndex pending(String source) {
+    private synchronized PendingMailIndex pending(String source) {
         if (processedFilePath == null) initProcessedFilePath();
         return pendingBySource.computeIfAbsent(source, ignored -> new PendingMailIndex(processedFilePath.resolveSibling(processedFilePath.getFileName() + "." + source)));
     }
 
     @Override
-    public synchronized MailSyncReport fetchSource(String source) {
+    public MailSyncReport fetchSource(String source) {
         shutdown.check();
         if (!Set.of("GMAIL", "QQMAIL").contains(source)) throw new IllegalArgumentException("Unknown IMAP channel");
         long cutoffMs = System.currentTimeMillis() - WINDOW_HOURS * 3600_000L;
@@ -192,30 +192,15 @@ public class ImapEmailService implements EmailService {
         // Redirected Outlook mail can live in this transport mailbox; reconcile its own source too.
         var redirected = syncIndex == null ? MailSyncIndex.Snapshot.unavailable() : syncIndex.snapshot("OUTLOOK");
         var scan = collectCandidates(account, cutoffDate, cutoffMs, durable, redirected);
-        List<Candidate> candidates = scan.candidates.stream()
-                .sorted(Comparator.comparingLong((Candidate c) -> c.emailTimeMs).reversed())
-                .collect(Collectors.toList());
-        int published = 0;
+        if (scan.published > 0) shutdown.check();
         String failure = scan.failure;
-        for (Candidate c : candidates) {
-            shutdown.check();
-            try {
-                rocketMQTemplate.convertAndSend(MQ_TOPIC, c.dto);
-                pending(source).published(c.uniqueId);
-                saveProcessedEmailId(c.uniqueId);
-                saveProcessedEmailId("html-v1:" + c.uniqueId);
-                published++;
-            } catch (Exception e) {
-                failure = "publish_failed";
-            }
-        }
         return new MailSyncReport(failure.isBlank(), failure.isBlank() ? "connected" : "failed", "imap", scan.scanned,
-                published, scan.bodyFetched, scan.skipped, failure, durable.available());
+                scan.published, scan.bodyFetched, scan.skipped, failure, durable.available());
     }
 
     private ScanResult collectCandidates(AccountConfig account, Date cutoffDate, long cutoffMs,
             MailSyncIndex.Snapshot durable, MailSyncIndex.Snapshot redirected) {
-        List<Candidate> out = new ArrayList<>();
+        int published = 0;
         int scanned = 0, skipped = 0, fetched = 0;
         String failure = "";
         Properties props = new Properties();
@@ -252,6 +237,17 @@ public class ImapEmailService implements EmailService {
 
             logger.info("[{}] Date-window query returned: {}", account.sourceName, messages.length);
 
+            // Fetch headers in batches, but never prefetch bodies or an entire fallback mailbox.
+            if (messages.length > 0 && messages.length <= 500) {
+                FetchProfile headers = new FetchProfile();
+                headers.add(FetchProfile.Item.ENVELOPE);
+                for (String key : List.of("Message-ID","X-Original-To","X-Envelope-To","Envelope-To")) headers.add(key);
+                try { inbox.fetch(messages, headers); }
+                catch (MessagingException ignored) { /* lazy fetch remains available */ }
+                Map<Message, Long> times = new IdentityHashMap<>();
+                for (Message msg : messages) times.put(msg, extractEmailTimeMillis(msg));
+                Arrays.sort(messages, Comparator.<Message>comparingLong(times::get).reversed());
+            }
             for (Message message : messages) {
                 shutdown.check();
                 long emailTimeMs = extractEmailTimeMillis(message);
@@ -292,7 +288,16 @@ public class ImapEmailService implements EmailService {
                 EmailDTO dto = new EmailDTO(subject, sender, body.text(), emailTimeMs, sourceName, uniqueId);
                 dto.setHtmlContent(body.html());
 
-                out.add(new Candidate(dto, uniqueId, emailTimeMs));
+                shutdown.check();
+                try {
+                    rocketMQTemplate.convertAndSend(MQ_TOPIC, dto);
+                    published++;
+                    pending(account.sourceName).published(uniqueId);
+                    saveProcessedEmailId(uniqueId);
+                    saveProcessedEmailId("html-v1:" + uniqueId);
+                } catch (Exception e) {
+                    failure = "publish_failed";
+                }
             }
 
             inbox.close(false);
@@ -307,11 +312,11 @@ public class ImapEmailService implements EmailService {
             try { if (store != null && store.isConnected()) store.close(); } catch (Exception ignored) {}
         }
 
-        logger.info("[{}] Candidates within {} hours = {}", account.sourceName, WINDOW_HOURS, out.size());
-        return new ScanResult(out, scanned, skipped, fetched, failure);
+        logger.info("[{}] Published within {} hours = {}", account.sourceName, WINDOW_HOURS, published);
+        return new ScanResult(published, scanned, skipped, fetched, failure);
     }
 
-    private record ScanResult(List<Candidate> candidates, int scanned, int skipped, int bodyFetched, String failure) {}
+    private record ScanResult(int published, int scanned, int skipped, int bodyFetched, String failure) {}
 
     private String redirectedOutlookSource(Message message, String fallbackSource) {
         if ("OUTLOOK".equalsIgnoreCase(fallbackSource)) return fallbackSource;
@@ -338,18 +343,6 @@ public class ImapEmailService implements EmailService {
             logger.debug("Could not inspect original recipients for redirected Outlook mail: {}", exception.getMessage());
         }
         return fallbackSource;
-    }
-
-    private static class Candidate {
-        EmailDTO dto;
-        String uniqueId;
-        long emailTimeMs;
-
-        Candidate(EmailDTO dto, String uniqueId, long emailTimeMs) {
-            this.dto = dto;
-            this.uniqueId = uniqueId;
-            this.emailTimeMs = emailTimeMs;
-        }
     }
 
     private static class AccountConfig {

@@ -32,6 +32,15 @@ public interface MailSummaryRepository extends JpaRepository<MailSummary, Long>,
     @org.springframework.data.jpa.repository.Query("select count(m) as mailCount, max(coalesce(m.updatedTime,m.createdTime)) as lastChanged from MailSummary m where m.createdTime >= :cutoff and m.source in :sources and (m.inboxRead=false or m.inboxRead is null)")
     TaskPlanRevision taskPlanRevision(java.time.LocalDateTime cutoff, java.util.Collection<String> sources);
 
+    @org.springframework.data.jpa.repository.Query("""
+        select m.id from MailSummary m where m.createdTime >= :cutoff and m.source in :sources
+        and (m.updatedTime >= :changed or m.createdTime >= :changed)
+        and not exists (select s.mailId from JobMailSuggestion s where s.mailId=m.id and s.status in ('APPLIED','DISMISSED'))
+        order by m.createdTime, m.id
+        """)
+    java.util.List<Long> receiptCandidates(java.time.LocalDateTime cutoff, java.time.LocalDateTime changed,
+                                           java.util.Collection<String> sources);
+
     boolean existsBySourceAndExternalId(String source, String externalId);
 
     Optional<MailSummary> findFirstBySourceAndExternalId(String source, String externalId);

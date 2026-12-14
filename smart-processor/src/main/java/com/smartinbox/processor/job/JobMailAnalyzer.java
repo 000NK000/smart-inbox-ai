@@ -16,7 +16,7 @@ public class JobMailAnalyzer {
     public boolean likely(MailSummary mail){
         String value=(MailTaskAnalyzer.subject(mail)+" "+safe(mail.getSender())+" "+safe(mail.getSummary())).toLowerCase(Locale.ROOT);
         if(value.matches(".*(job alert|jobs you may|recommended jobs|职位推荐|招聘周报|career newsletter).*")) return false;
-        return value.matches(".*(application|candidate|recruit|hiring|interview|assessment|coding challenge|online test|offer|position|role|申请|应聘|招聘|候选|笔试|测评|面试|录用|拒信).*" );
+        return JobReceipt.candidate(mail) || value.matches(".*(application|candidate|recruit|hiring|interview|assessment|coding challenge|online test|offer|position|role|申请|应聘|招聘|候选|笔试|测评|面试|录用|拒信).*" );
     }
 
     public Analysis analyze(MailSummary mail) throws Exception {
@@ -41,7 +41,7 @@ public class JobMailAnalyzer {
         }
         if(preparations.isEmpty()) preparations.addAll(defaultPreparations(stage,result));
         return new Analysis(true,text(node.path("company").asText(""),200,false),text(node.path("role").asText(""),300,false),
-                stage,result,summary,lines.get(evidenceLine),List.copyOf(preparations));
+                stage,result,summary,lines.get(evidenceLine),List.copyOf(preparations),text(node.path("location").asText(""),300,false));
     }
 
     private static List<String> sourceLines(String subject,String body){
@@ -65,7 +65,7 @@ public class JobMailAnalyzer {
     private static boolean chinese(String v){return v.codePoints().anyMatch(c->c>=0x4e00&&c<=0x9fff);}
     private static String safe(String v){return v==null?"":v;}
     public record Preparation(String title,String details,String priority){}
-    public record Analysis(boolean recruitment,String company,String role,String stage,String result,String summary,String evidence,List<Preparation> preparations){
-        static Analysis ignored(){return new Analysis(false,"","","","","","",List.of());}
+    public record Analysis(boolean recruitment,String company,String role,String stage,String result,String summary,String evidence,List<Preparation> preparations,String location){
+        static Analysis ignored(){return new Analysis(false,"","","","","","",List.of(),"");}
     }
 }

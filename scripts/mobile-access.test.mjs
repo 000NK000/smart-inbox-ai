@@ -187,16 +187,33 @@ test('canonical path rules stop traversal, encoding and matrix-parameter routing
   assert.equal(f.observed.length, 0)
 })
 
-test('mobile can inspect focus and switch its category but cannot impersonate the desktop heartbeat', async t => {
+test('mobile reads the news digest but cannot call retired tools or trigger processing', async t => {
   const f = await fixture(t); const { cookie } = await f.pair()
-  assert.equal((await f.mobileCall('/api/focus?zone=America%2FNew_York', { headers: { cookie } })).code, 200)
-  assert.equal((await f.mobileCall('/api/focus/switch', { method: 'POST', headers: { cookie }, body: { id: 'current-session', zone: 'America/New_York' } })).code, 200)
+  assert.equal((await f.mobileCall('/api/dashboard/news-brief')).code, 401)
+  assert.equal((await f.mobileCall('/api/dashboard/news-brief', { headers: { cookie } })).code, 200)
   for (const [method, path] of [
-    ['POST', '/api/focus/presence'], ['POST', '/api/focus/presence/stop'],
-    ['POST', '/api/focus/start'], ['POST', '/api/focus/stop'], ['PUT', '/api/focus/limit'],
-    ['GET', '/api/focus/presence'], ['DELETE', '/api/focus']
-  ]) assert.equal((await f.mobileCall(path, { method, headers: { cookie } })).code, 403, path)
-  assert.equal(f.observed.length, 2)
+    ['POST','/api/dashboard/news-brief'], ['GET','/api/practice'], ['GET','/api/focus'],
+    ['POST','/api/focus/switch'], ['POST','/api/focus/presence'], ['POST','/api/focus/presence/stop']
+  ]) assert.equal((await f.mobileCall(path,{ method, headers: { cookie } })).code, 403)
+  assert.equal(f.observed.length, 1)
+})
+
+test('paired mobile clients can read briefs but cannot access the raw digest or trigger news refresh', async t => {
+  const f = await fixture(t)
+  const path = '/api/mails/daily-brief/analysis'
+  const news = '/api/dashboard/news-brief'
+  assert.equal((await f.mobileCall(path, { method: 'POST', body: {} })).code, 401)
+  assert.equal((await f.mobileCall(news)).code, 401)
+  const { cookie } = await f.pair()
+  const headers = { cookie }
+  const post = { method: 'POST', body: {}, headers }
+  assert.equal((await f.mobileCall(news, { headers })).code, 200)
+  assert.equal((await f.mobileCall(news, post)).code, 403)
+  const response = await f.mobileCall(path, post)
+  assert.equal(response.code, 200)
+  assert.equal(response.headers['cache-control'], 'no-store')
+  assert.equal((await f.mobileCall(path, { headers })).code, 403)
+  assert.equal((await f.mobileCall('/api/mails/daily-brief', post)).code, 403)
 })
 
 test('the proxy preserves business payloads but scrubs forwarding, credentials, cookies and upstream cookies', async t => {
@@ -220,6 +237,18 @@ test('stock status reveals only model and connection fields, preserving the plan
   assert.deepEqual(result.data.models, [{ id: 'gpt-model', name: 'GPT' }]); assert.ok(!result.text.includes('PRIVATE'))
 })
 
+test('stock board is limited to paired GET and PUT with the session header', async t => {
+  const f = await fixture(t)
+  const path = '/api/stocks/board'
+  assert.equal((await f.mobileCall(path)).code, 401)
+  const { cookie } = await f.pair()
+  const headers = { cookie, 'x-stock-session': 'stock-capability' }
+  assert.equal((await f.mobileCall(path, { headers })).code, 200)
+  assert.equal((await f.mobileCall(path, { method: 'PUT', headers, body: { symbol: 'AMZN', shares: '1', cost: '2', version: 0 } })).code, 200)
+  assert.equal(f.observed.at(-1).headers['x-stock-session'], 'stock-capability')
+  assert.equal((await f.mobileCall(path, { method: 'DELETE', headers })).code, 403)
+})
+
 test('stock history requires pairing and forwards only a read request with its stock session', async t => {
   const f = await fixture(t)
   const path = '/api/stocks/history?scope=STOCK&range=2H&contractId=123'
@@ -236,6 +265,103 @@ test('stock history requires pairing and forwards only a read request with its s
   assert.equal(f.observed.length, 1)
 })
 
+test('paired phones can request price calculations and manual explanations without opening stock administration', async t => {
+  const f = await fixture(t)
+  assert.equal((await f.mobileCall('/api/stocks/price-analysis')).code, 401)
+  assert.equal((await f.mobileCall('/api/stocks/price-analysis', { method: 'POST', body: { scope: 'WATCHLIST', watchId: 'w1' } })).code, 401)
+  const { cookie } = await f.pair()
+  const headers = { cookie, 'x-stock-session': 'stock-capability' }
+  const allowed = [
+    ['GET', '/api/stocks/price-analysis'],
+    ['GET', '/api/stocks/price-analysis/targets'],
+    ['POST', '/api/stocks/price-analysis', { scope: 'WATCHLIST', watchId: 'w1', window: 60, bandMultiplier: 1 }],
+    ['POST', '/api/stocks/price-analysis/analysis-1/explanation', { model: 'test-model' }]
+  ]
+  for (const [method, path, body] of allowed) {
+    assert.equal((await f.mobileCall(path, { method, body, headers })).code, 200)
+    const forwarded = f.observed.at(-1)
+    assert.equal(forwarded.method, method)
+    assert.equal(forwarded.path, path)
+    assert.equal(forwarded.headers['x-stock-session'], 'stock-capability')
+    if (body) assert.deepEqual(JSON.parse(forwarded.body), body)
+  }
+  const denied = [
+    ['POST', '/api/stocks/price-analysis/targets'],
+    ['DELETE', '/api/stocks/price-analysis'],
+    ['GET', '/api/stocks/price-analysis/analysis-1/explanation'],
+    ['POST', '/api/stocks/price-analysis/analysis-1/orders'],
+    ['POST', '/api/stocks/price-analysis/export'],
+    ['POST', '/api/stocks/auth/ibkr/start']
+  ]
+  for (const [method, path] of denied) assert.equal((await f.mobileCall(path, { method, headers })).code, 403)
+  assert.equal(f.observed.length, allowed.length)
+  f.state('standby')
+  assert.equal((await f.mobileCall('/api/stocks/price-analysis', { method: 'POST', body: {}, headers })).code, 503)
+  assert.equal(f.observed.length, allowed.length)
+})
+
+test('portfolio strategy stays paired and manual with no trading or administration routes', async t => {
+  const f = await fixture(t)
+  assert.equal((await f.mobileCall('/api/stocks/strategy')).code, 401)
+  assert.equal((await f.mobileCall('/api/stocks/strategy', { method: 'POST', body: {} })).code, 401)
+  const { cookie } = await f.pair()
+  const headers = { cookie, 'x-stock-session': 'stock-capability' }
+  const allowed = [
+    ['GET', '/api/stocks/strategy'],
+    ['POST', '/api/stocks/strategy', { riskProfile: 'BALANCED', reservePercent: 20, horizonMonths: 3, window: 60 }],
+    ['POST', '/api/stocks/strategy/plan-1/explanation', { model: 'test-model' }]
+  ]
+  for (const [method, path, body] of allowed) {
+    assert.equal((await f.mobileCall(path, { method, body, headers })).code, 200)
+    const forwarded = f.observed.at(-1)
+    assert.equal(forwarded.method, method)
+    assert.equal(forwarded.path, path)
+    assert.equal(forwarded.headers['x-stock-session'], 'stock-capability')
+    if (body) assert.deepEqual(JSON.parse(forwarded.body), body)
+  }
+  for (const [method, path] of [
+    ['DELETE', '/api/stocks/strategy'],
+    ['PUT', '/api/stocks/strategy'],
+    ['GET', '/api/stocks/strategy/plan-1/explanation'],
+    ['POST', '/api/stocks/strategy/plan-1/orders'],
+    ['POST', '/api/stocks/strategy/orders'],
+    ['POST', '/api/stocks/orders'],
+    ['POST', '/api/stocks/auth/ibkr/start']
+  ]) assert.equal((await f.mobileCall(path, { method, headers })).code, 403)
+  assert.equal(f.observed.length, allowed.length)
+  f.state('standby')
+  assert.equal((await f.mobileCall('/api/stocks/strategy', { method: 'POST', body: {}, headers })).code, 503)
+  assert.equal(f.observed.length, allowed.length)
+})
+
+test('price monitoring is paired and permits only local reminder configuration and checks', async t => {
+  const f = await fixture(t)
+  assert.equal((await f.mobileCall('/api/stocks/monitor')).code, 401)
+  assert.equal((await f.mobileCall('/api/stocks/monitor', { method: 'PUT', body: {} })).code, 401)
+  const { cookie } = await f.pair()
+  const headers = { cookie, 'x-stock-session': 'stock-capability' }
+  const allowed = [
+    ['GET', '/api/stocks/monitor'],
+    ['PUT', '/api/stocks/monitor', { enabled: true, buyBelow: 200, sellAbove: 210 }],
+    ['POST', '/api/stocks/monitor/check', {}]
+  ]
+  for (const [method, path, body] of allowed) {
+    assert.equal((await f.mobileCall(path, { method, body, headers })).code, 200)
+    const forwarded = f.observed.at(-1)
+    assert.equal(forwarded.path, path)
+    assert.equal(forwarded.method, method)
+    assert.equal(forwarded.headers['x-stock-session'], 'stock-capability')
+    if (body) assert.deepEqual(JSON.parse(forwarded.body), body)
+  }
+  for (const [method, path] of [['DELETE', '/api/stocks/monitor'], ['POST', '/api/stocks/monitor'], ['GET', '/api/stocks/monitor/check'], ['POST', '/api/stocks/monitor/orders'], ['POST', '/api/stocks/orders'], ['POST', '/api/stocks/auth/ibkr/start']]) {
+    assert.equal((await f.mobileCall(path, { method, headers })).code, 403)
+  }
+  assert.equal(f.observed.length, allowed.length)
+  f.state('standby')
+  assert.equal((await f.mobileCall('/api/stocks/monitor/check', { method: 'POST', headers, body: {} })).code, 503)
+  assert.equal(f.observed.length, allowed.length)
+})
+
 test('runtime status is sanitized, standby is read-only and stopped backend reports offline', async t => {
   const f = await fixture(t); const { cookie } = await f.pair()
   for (const mode of ['active', 'standby', 'entering', 'resuming', 'error']) {
@@ -249,12 +375,11 @@ test('runtime status is sanitized, standby is read-only and stopped backend repo
   assert.equal((await f.mobileCall('/api/runtime/status', { headers: { cookie } })).data.mode, 'offline')
 })
 
-test('request sizes are bounded while solution image uploads have enough room', async t => {
+test('request sizes are bounded and retired uploads are blocked', async t => {
   const f = await fixture(t); const { cookie } = await f.pair()
   assert.equal((await f.mobileCall('/api/mobile/pair', { method: 'POST', body: 'x'.repeat(4097) })).code, 413)
-  assert.equal((await f.mobileCall('/api/tasks', { method: 'POST', body: 'x'.repeat(1024 * 1024 + 1), headers: { cookie } })).code, 413)
-  assert.equal((await f.mobileCall('/api/practice/1/solution', { method: 'PUT', body: 'x'.repeat(2 * 1024 * 1024), headers: { cookie } })).code, 200)
-  assert.equal((await f.mobileCall('/api/practice/1/solution', { method: 'PUT', headers: { cookie, 'content-length': 25 * 1024 * 1024 } })).code, 413)
+  assert.equal((await f.mobileCall('/api/tasks', { method: 'POST', headers: { cookie, 'content-length': 1024 * 1024 + 1 } })).code, 413)
+  assert.equal((await f.mobileCall('/api/practice/1/solution', { method: 'PUT', headers: { cookie } })).code, 403)
 })
 
 test('local setup loads the new configuration and disabled configuration closes the listener', async t => {
@@ -284,22 +409,4 @@ test('production storage protection restricts Windows ACL to the current user', 
   await f.pair()
   const result = spawnSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', "$ErrorActionPreference='Stop'; $sid=[System.Security.Principal.WindowsIdentity]::GetCurrent().User.Value; $acls=@([System.IO.Directory]::GetAccessControl($env:SMART_INBOX_MOBILE_DIRECTORY),[System.IO.File]::GetAccessControl([System.IO.Path]::Combine($env:SMART_INBOX_MOBILE_DIRECTORY,'sessions.json'))); foreach($acl in $acls){foreach($rule in $acl.Access){if($rule.IdentityReference.Translate([System.Security.Principal.SecurityIdentifier]).Value -ne $sid){throw 'Unexpected ACL identity'}}}; 'OK'"], { windowsHide: true, encoding: 'utf8', env: { ...process.env, SMART_INBOX_MOBILE_DIRECTORY: join(f.root, '.smart-inbox/mobile') } })
   assert.equal(result.status, 0, result.stderr); assert.match(result.stdout, /OK/)
-})
-
-test('paired mobile clients can read briefs but cannot access the raw digest or trigger news refresh', async t => {
-  const f = await fixture(t)
-  const path = '/api/mails/daily-brief/analysis'
-  const news = '/api/dashboard/news-brief'
-  assert.equal((await f.mobileCall(path, { method: 'POST', body: {} })).code, 401)
-  assert.equal((await f.mobileCall(news)).code, 401)
-  const { cookie } = await f.pair()
-  const headers = { cookie }
-  const post = { method: 'POST', body: {}, headers }
-  assert.equal((await f.mobileCall(news, { headers })).code, 200)
-  assert.equal((await f.mobileCall(news, post)).code, 403)
-  const response = await f.mobileCall(path, post)
-  assert.equal(response.code, 200)
-  assert.equal(response.headers['cache-control'], 'no-store')
-  assert.equal((await f.mobileCall(path, { headers })).code, 403)
-  assert.equal((await f.mobileCall('/api/mails/daily-brief', post)).code, 403)
 })

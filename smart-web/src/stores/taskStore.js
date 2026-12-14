@@ -4,7 +4,7 @@ import axios from 'axios'
 const tasks = ref([])
 const summary = ref({ version: '', total: 0, open: 0, completed: 0, dueToday: 0, overdue: 0, upcoming: 0, noDeadline: 0 })
 const loading = ref(false), error = ref(''), now = ref(Date.now())
-let subscribers = 0, listSubscribers = 0, timer, inFlight, listVersion = null
+let subscribers = 0, listSubscribers = 0, timer, pollDelay = 0, inFlight, listVersion = null
 const zone = Intl.DateTimeFormat().resolvedOptions().timeZone
 export const priorities = { HIGH: '高优先级', NORMAL: '普通优先级', LOW: '低优先级' }
 
@@ -33,11 +33,18 @@ export async function refreshTasks({ force = false } = {}) {
   try { await inFlight } finally { inFlight = null }
 }
 function visibleRefresh() { if (!document.hidden) refreshTasks() }
+function updatePolling() {
+  const delay = listSubscribers ? 15000 : subscribers ? 60000 : 0
+  if (pollDelay === delay) return
+  if (pollDelay) clearInterval(timer)
+  pollDelay = delay
+  timer = delay ? setInterval(visibleRefresh, delay) : undefined
+}
 export function useTaskStore({ items = true } = {}) {
   onMounted(() => {
     subscribers++; if (items) listSubscribers++
+    updatePolling()
     if (subscribers === 1) {
-      timer = setInterval(visibleRefresh, 15000)
       document.addEventListener('visibilitychange', visibleRefresh)
       window.addEventListener('focus', visibleRefresh)
     }
@@ -45,8 +52,8 @@ export function useTaskStore({ items = true } = {}) {
   })
   onBeforeUnmount(() => {
     subscribers--; if (items) listSubscribers--
+    updatePolling()
     if (!subscribers) {
-      clearInterval(timer)
       document.removeEventListener('visibilitychange', visibleRefresh)
       window.removeEventListener('focus', visibleRefresh)
     }

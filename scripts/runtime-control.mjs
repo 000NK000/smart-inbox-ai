@@ -2,7 +2,6 @@ import { randomBytes, timingSafeEqual } from 'node:crypto'
 import { mkdirSync, readFileSync, renameSync, writeFileSync, appendFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { spawn } from 'node:child_process'
-import { createFocusPresence } from './focus-presence.mjs'
 
 // This controller lives in the small web process, outside the Java services it stops.
 export function createRuntimeControl(root, execute = runPowerShell) {
@@ -22,7 +21,7 @@ export function createRuntimeControl(root, execute = runPowerShell) {
       try { await listener[name]?.(action) }
       catch (error) {
         // Auxiliary listeners cannot strand a runtime transition or create an
-        // unhandled rejection. Focus also has its backend expiry as a fallback.
+        // unhandled rejection.
         try { appendFileSync(join(directory, 'errors.log'), `${new Date().toISOString()} ${name}: ${error.stack || error}\n`) } catch { /* unavailable log storage */ }
       }
     }
@@ -105,16 +104,6 @@ function runPowerShell(root, action, progress) {
 export function runtimePlugin(root, options = {}) {
   return { name: 'smart-inbox-runtime', configureServer(server) {
     const runtime = options.runtime || createRuntimeControl(resolve(root))
-    const focus = createFocusPresence(runtime, options.focusOptions)
     server.middlewares.use(runtime.middleware)
-    // Middleware-only previews have no listening server and must not start work.
-    if (server.httpServer) {
-      server.httpServer.once('listening', () => {
-        // Vite can silently choose another port while the desktop app owns 5173.
-        // That preview must not replace the real desktop's active time session.
-        if (server.httpServer.address()?.port === 5173) void focus.start()
-      })
-      server.httpServer.once('close', () => { void focus.close() })
-    }
   } }
 }

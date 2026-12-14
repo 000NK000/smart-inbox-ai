@@ -205,6 +205,51 @@ class StockIbkrServiceTest {
         assertFalse(monthly.toString().contains("U123SECRET"));
     }
 
+    @Test void priceAnalysisUsesOneYearDailyBarsAndCachesByExactContractWithoutRequiringQuote() {
+        connect();
+        var target=Map.of("contractId",1L,"symbol","DEMO","currency","USD");
+        var first=service.fetchPriceAnalysisHistory(target);
+        assertEquals("ONE_YEAR",http.lastHistoryArguments.path("period").asText());
+        assertEquals("ONE_DAY",http.lastHistoryArguments.path("step").asText());
+        assertFalse(http.lastHistoryArguments.path("outside_rth").asBoolean());
+        assertEquals(2,castRows(first.get("bars")).size());assertEquals("USD",first.get("currency"));
+        assertEquals(false,first.get("delayed"));assertEquals("UNKNOWN",first.get("adjustment"));
+        service.fetchPriceAnalysisHistory(target);
+        assertEquals(List.of("get_price_history"),http.calledTools);
+        service.fetchPriceAnalysisHistory(Map.of("contractId",2L,"symbol","DEMO","currency","CAD"));
+        assertEquals(2,http.calledTools.size());
+    }
+
+    @Test void watchAnalysisResolvesExactContractButDoesNotInventCurrencyOrRequireSnapshot() {
+        connect();
+        var result=service.fetchWatchPriceAnalysisHistory("AAPL","NASDAQ");
+        assertEquals(265598L,result.get("contractId"));assertNull(result.get("currency"));
+        assertEquals(List.of("search_contracts","get_price_history"),http.calledTools);
+        assertEquals("ONE_YEAR",http.lastHistoryArguments.path("period").asText());
+        http.ambiguousSearch=true;
+        assertThrows(IllegalStateException.class,()->service.fetchWatchPriceAnalysisHistory("AAPL",""));
+        assertEquals(1,http.calledTools.stream().filter("get_price_history"::equals).count());
+    }
+
+    @Test void priceAnalysisPreservesMissingProviderDelayFlagAsUnknownWithoutLosingValidBars() {
+        connect(); http.omitHistoryDelay=true;
+        var result=service.fetchPriceAnalysisHistory(Map.of("contractId",1L,"symbol","DEMO","currency","USD"));
+        assertNull(result.get("delayed"));
+        assertEquals(2,castRows(result.get("bars")).size());
+        assertEquals(false,result.get("stale"));
+    }
+
+    @Test void reconnectAndDisconnectClearPriceAnalysisSnapshotsAndChangeGeneration() {
+        connect();long generation=service.priceAnalysisGeneration();
+        secrets.put("price-analyses",Map.of("analyses",List.of(Map.of("symbol","DEMO"))));
+        secrets.put("portfolio-strategy",Map.of("plan",Map.of("id","example")));
+        connect();assertTrue(service.priceAnalysisGeneration()>generation);assertFalse(secrets.containsKey("price-analyses"));
+        assertFalse(secrets.containsKey("portfolio-strategy"));
+        generation=service.priceAnalysisGeneration();secrets.put("price-analyses",Map.of("analyses",List.of()));
+        service.disconnect();assertTrue(service.priceAnalysisGeneration()>generation);assertFalse(secrets.containsKey("price-analyses"));
+        assertFalse(secrets.containsKey("portfolio-strategy"));
+    }
+
     @Test void unknownCurrenciesCannotBeAddedTogetherAndMissingValuesRemainNull() throws Exception {
         Map<String, Object> result = StockIbkrService.normalizePositions(List.of(
                 json.readTree("{\"contract_id\":1,\"market_value\":100,\"unrealized_pnl\":3}"),
@@ -242,6 +287,52 @@ class StockIbkrServiceTest {
         assertEquals("THREE_MONTHS", http.lastHistoryArguments.path("period").asText());
         assertEquals("NASDAQ", http.lastHistoryArguments.path("exchange").asText());
         assertFalse(context.toString().contains("U123SECRET"));
+    }
+
+    @Test void monitorResolvesUsListingOnceAndOnlyPollsQuotesAfterward() {
+        connect();
+        var us = monitorRow("US", "NASDAQ", "MICROSOFT CORP");
+        var ca = monitorRow("CA", "TSE", "MICROSOFT CDR");
+        http.searchResult = Map.of("results", List.of(ca, us));
+        http.quotePayload = Map.of("last", Map.of("price", 202.69, "ts", clock.instant().minusSeconds(24).getEpochSecond(), "halted", false, "is_close", false),
+                "top-status", Map.of("status", "REALTIME"), "bid-ask", Map.of("bid", 202.65, "ask", 202.9));
+        var first = service.fetchMonitorQuote(service.monitorConnectionGeneration());
+        service.fetchMonitorQuote(service.monitorConnectionGeneration());
+        assertEquals(987654L, first.get("contractId")); assertEquals("USD", first.get("currency"));
+        assertEquals(List.of("search_contracts", "get_price_snapshot", "get_price_snapshot"), http.calledTools);
+        var quote = (Map<?,?>) first.get("quote"); assertEquals("REALTIME", quote.get("quality")); assertEquals(24L, quote.get("ageSeconds"));
+        assertEquals(new BigDecimal("202.69"), quote.get("last")); assertEquals(false, quote.get("halted"));
+    }
+    @Test void monitorRejectsWrongCountryIssuerVenueOrAmbiguousListing() {
+        connect();
+        for (Object rows : List.of(List.of(monitorRow("CA", "NASDAQ", "MICROSOFT")),
+                List.of(monitorRow("US", "TSE", "MICROSOFT")), List.of(monitorRow("US", "NASDAQ", "UNRELATED FUND")),
+                List.of(monitorRow("US", "NASDAQ", "MICROSOFT"), monitorRow("US", "NASDAQ", "MICROSOFT")))) {
+            http.searchResult = Map.of("results", rows);
+            assertThrows(IllegalStateException.class, () -> service.fetchMonitorQuote(service.monitorConnectionGeneration()));
+        }
+        assertFalse(http.calledTools.contains("get_price_snapshot"));
+    }
+    @Test void monitorQuotePreservesUnknownFieldsAndNeverUsesReceiveTimeAsQuoteTime() {
+        var legacy = StockIbkrService.normalizeMonitorQuote(json.valueToTree(Map.of("last", 200, "delayed", false)), clock.instant());
+        assertNull(legacy.get("last")); assertNull(legacy.get("quoteTime")); assertNull(legacy.get("halted"));
+        assertEquals("UNKNOWN", legacy.get("quality")); assertEquals(clock.instant().toString(), legacy.get("receivedAt"));
+        var delayed = StockIbkrService.normalizeMonitorQuote(json.valueToTree(Map.of("last", Map.of("price", 200, "ts", 0),
+                "top-status", Map.of("status", "DELAYED"))), clock.instant());
+        assertEquals("DELAYED", delayed.get("quality")); assertNull(delayed.get("quoteTime")); assertNull(delayed.get("isClose"));
+    }
+    @Test void monitorStorageGenerationGuardPreventsRestoringOldAccountConfig() {
+        connect(); long generation = service.monitorConnectionGeneration();
+        assertTrue(service.saveMonitorState(generation, () -> true, Map.of("enabled", true)));
+        assertTrue(secrets.containsKey("stock-monitor")); service.disconnect(); assertFalse(secrets.containsKey("stock-monitor"));
+        assertFalse(service.saveMonitorState(generation, () -> true, Map.of("enabled", true)));
+        assertThrows(IllegalStateException.class, () -> service.fetchMonitorQuote(generation));
+        connect(); assertFalse(service.saveMonitorState(service.monitorConnectionGeneration(), () -> false, Map.of("enabled", true)));
+        assertFalse(secrets.containsKey("stock-monitor"));
+    }
+    private Map<String,Object> monitorRow(String country, String exchange, String description) {
+        return Map.of("underlying_contract_id", 987654L, "exchange", exchange, "symbol", "MSFT", "description", description,
+                "country_code", country, "sections", List.of(Map.of("security_type", "STK"), Map.of("security_type", "OPT")));
     }
 
     @Test void ambiguousSymbolsAreNotSilentlyMappedToTheFirstContract() {
@@ -304,6 +395,9 @@ class StockIbkrServiceTest {
         boolean ambiguousSearch;
         boolean malformedHistory;
         boolean failBalances;
+        boolean omitHistoryDelay;
+        Object searchResult;
+        Object quotePayload;
         final List<String> calledTools = new ArrayList<>();
 
         @Override public Reply send(String method, URI uri, Map<String, String> headers, String body) {
@@ -371,12 +465,14 @@ class StockIbkrServiceTest {
                         Map.of("base_currency", "USD", "periods", Map.of("1M", period, "1Y", period))));
             } else if (name.equals("search_contracts")) {
                 var row = Map.of("symbol", "AAPL", "exchange", "NASDAQ", "description", "Apple Inc.", "underlying_contract_id", 265598, "sections", List.of(Map.of("security_type", "STK")));
-                data = Map.of("results", ambiguousSearch ? List.of(row, row) : List.of(row));
-            } else if (name.equals("get_price_snapshot")) data = Map.of("last", 100, "prior-close", 99, "volume", 1000);
+                data = searchResult != null ? searchResult : Map.of("results", ambiguousSearch ? List.of(row, row) : List.of(row));
+            } else if (name.equals("get_price_snapshot")) data = quotePayload != null ? quotePayload : Map.of("last", 100, "prior-close", 99, "volume", 1000);
             else if (name.equals("get_price_history")) {
                 lastHistoryArguments = request.path("params").path("arguments");
-                data = Map.of("time", List.of("2026-09-29", "2026-09-30"), "open", List.of(98, 99), "high", List.of(100, 101), "low", List.of(97, 98),
-                        "close", malformedHistory ? List.of(99) : List.of(99, 100), "volume", List.of(100, 120), "delayed", 0, "error", "");
+                Map<String,Object> historyData = new LinkedHashMap<>(Map.of("time", List.of("2026-09-29", "2026-09-30"), "open", List.of(98, 99), "high", List.of(100, 101), "low", List.of(97, 98),
+                        "close", malformedHistory ? List.of(99) : List.of(99, 100), "volume", List.of(100, 120), "delayed", 0, "error", ""));
+                if (omitHistoryDelay) historyData.remove("delayed");
+                data = historyData;
             } else throw new AssertionError("Unexpected tool " + name);
             return rpc(id, Map.of("structuredContent", data, "isError", false));
         }

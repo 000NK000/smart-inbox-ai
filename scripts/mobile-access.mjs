@@ -12,7 +12,7 @@ const PAIR_MS = 10 * 60 * 1000
 const LOOPBACK = new Set(['127.0.0.1', '::1', '::ffff:127.0.0.1'])
 const ID = '[A-Za-z0-9_-]{1,100}'
 const mime = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.webp': 'image/webp', '.ico': 'image/x-icon', '.woff2': 'font/woff2', '.webmanifest': 'application/manifest+json' }
-const pages = new Set(['/', '/index.html', '/inbox', '/tasks', '/calendar', '/jobs', '/focus', '/practice', '/news', '/watch', '/stocks'])
+const pages = new Set(['/', '/index.html', '/inbox', '/tasks', '/calendar', '/jobs', '/news', '/watch', '/stocks'])
 
 // Explicitly authorized business methods only. New backend endpoints stay private.
 const routes = [
@@ -25,10 +25,6 @@ const routes = [
   ['GET|POST', '/api/job-applications'], ['PUT|DELETE', `/api/job-applications/${ID}`],
   ['PUT|DELETE', `/api/job-applications/${ID}/mails/[0-9]+`], ['POST', '/api/job-applications/analysis'],
   ['POST', '/api/job-applications/suggestions/[0-9]+/(apply|dismiss)'],
-  ['GET', '/api/focus'], ['POST', '/api/focus/switch'],
-  ['GET', '/api/practice(/(groups|solutions))?'], ['POST', '/api/practice/(groups|attempts)'],
-  ['PATCH', '/api/practice/[0-9]+/group'], ['DELETE', '/api/practice/[0-9]+'],
-  ['GET|PUT', '/api/practice/[0-9]+/solution'], ['GET', `/api/practice/solution-images/${ID}`],
   ['GET', '/api/dashboard/news-brief'],
   ['GET', '/api/dashboard/(news|us-news|trends|weather|watch|watchlist|preferences)'],
   ['POST', '/api/dashboard/(us-news/(brief|translate)|weather/analysis|watchlist)'],
@@ -36,6 +32,14 @@ const routes = [
   ['GET', `/api/dashboard/watch/douban/poster/${ID}`], ['POST', '/api/chat'],
   ['GET', '/api/stocks/(session|status|portfolio|history|watchlist|reports)'],
   ['POST', '/api/stocks/(portfolio/refresh|watchlist|reports)'],
+  ['GET', '/api/stocks/price-analysis(/targets)?'],
+  ['POST', '/api/stocks/price-analysis'],
+  ['POST', `/api/stocks/price-analysis/${ID}/explanation`],
+  ['GET|POST', '/api/stocks/strategy'],
+  ['POST', `/api/stocks/strategy/${ID}/explanation`],
+  ['GET|PUT', '/api/stocks/board'],
+  ['GET|PUT', '/api/stocks/monitor'],
+  ['POST', '/api/stocks/monitor/check'],
   ['PUT|DELETE', `/api/stocks/watchlist/${ID}`], ['DELETE', `/api/stocks/reports/${ID}`]
 ].map(([methods, path]) => [new Set(methods.split('|')), new RegExp(`^${path}$`)])
 const forbidden = /\/(?:credentials|backup|import|export|replace|auth|runtime|mobile-admin|actuator|internal|operations)(?:\/|$)/
@@ -233,9 +237,7 @@ export function createMobileAccess(root, options = {}) {
   async function proxy(req, res, path, device) {
     if (forbidden.test(path) || !routes.some(([methods, pattern]) => methods.has(req.method) && pattern.test(path))) return failure(res, 403, '此功能请在电脑应用中操作')
     if (runtime.snapshot().mode !== 'active') return failure(res, 503, '电脑应用正在待机或恢复，请在电脑上检查')
-    // A solution allows 16 MiB of images encoded as base64 plus its text.
-    const limit = req.method === 'PUT' && /^\/api\/practice\/[0-9]+\/solution$/.test(path) ? 24 * 1024 * 1024 : 1024 * 1024
-    const body = await readBody(req, limit, limit > 1024 * 1024 ? 90000 : 30000)
+    const body = await readBody(req, 1024 * 1024)
     if (!sessions.includes(device) || device.expiresAt <= now()) return failure(res, 401, '手机访问已过期或被撤销，请重新配对')
     touch(device)
     // Never forward caller-supplied cookie, auth, runtime, credential or forwarding headers.
